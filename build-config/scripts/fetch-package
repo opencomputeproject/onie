@@ -12,14 +12,14 @@
 usage() {
     cat <<EOF
 $0: Usage
-$0 <download dir> <SHA1 dir> <base file name> <URL1> [[URL2] .. [URLx]]
+$0 <download dir> <SHA512 dir> <base file name> <URL1> [[URL2] .. [URLx]]
 
 Download file into download directory using the list of base URLs.
 For example the following URL is attempted:
 
    \$URL1/\$base_file_name
 
-The <SHA1 dir> contains <base file name>.sha1, which is verified
+The <SHA512 dir> contains <base file name>.sha512, which is verified
 after downloading.
 EOF
 }
@@ -40,7 +40,7 @@ FETCH_ATTEMPTS=2
 FETCH_RETRY_DELAY=${ONIE_FETCH_RETRY_DELAY:-5}
 
 OUTDIR=$1
-SHA1DIR=$2
+SHA512DIR=$2
 FILE=$3
 
 shift 3
@@ -51,8 +51,8 @@ shift 3
     exit 1
 }
 
-[ -d "$SHA1DIR" ] || {
-    echo "Error: SHA1 directory does not exist: $SHA1DIR"
+[ -d "$SHA512DIR" ] || {
+    echo "Error: SHA512 directory does not exist: $SHA512DIR"
     usage
     exit 1
 }
@@ -63,10 +63,10 @@ shift 3
     exit 1
 }
 
-SHA1DIR=$(cd "$SHA1DIR" && pwd)
+SHA512DIR=$(cd "$SHA512DIR" && pwd)
 
-verify_sha1() {
-    (cd "$OUTDIR" && sha1sum -c "${SHA1DIR}/${FILE}.sha1")
+verify_sha512() {
+    (cd "$OUTDIR" && sha512sum -c "${SHA512DIR}/${FILE}.sha512")
 }
 
 [ $# -ge 1 ] || {
@@ -75,8 +75,8 @@ verify_sha1() {
     exit 1
 }
 
-if [ -r "${OUTDIR}/${FILE}" ] && ! verify_sha1 > /dev/null 2>&1 ; then
-    echo "Removing cached ${OUTDIR}/${FILE} with mismatched SHA1"
+if [ -r "${OUTDIR}/${FILE}" ] && ! verify_sha512 > /dev/null 2>&1 ; then
+    echo "Removing cached ${OUTDIR}/${FILE} with mismatched SHA512"
     rm -f "${OUTDIR}/${FILE}"
 fi
 
@@ -100,8 +100,8 @@ else
 				rc=$?
 				[ -n "$wget_log" ] && echo "$wget_log"
 				# A server can answer with an error page instead of the
-				# file, so only stop once the SHA1 matches.
-				if [ $rc -eq 0 ] && verify_sha1 ; then
+				# file, so only stop once the SHA512 matches.
+				if [ $rc -eq 0 ] && verify_sha512 ; then
 					download=yes
 					break
 				fi
@@ -110,7 +110,7 @@ else
 				# transient server error such as an expired signed
 				# redirect.  Do not retry when the file is not on this
 				# server (404/410) or when the download completed but
-				# the SHA1 did not match: a second request would get
+				# the SHA512 did not match: a second request would get
 				# the same answer, so move on to the next URL.
 				if [ $rc -eq 0 ] || [ $attempt -ge $FETCH_ATTEMPTS ] ||
 				   echo "$wget_log" | grep -qE 'ERROR (404|410):' ; then
@@ -146,9 +146,9 @@ else
     echo ""
 fi
 
-# Verify SHA1
-verify_sha1 || {
-        echo " ERROR: Unable to verify sha1 for ${FILE}"
+# Verify SHA512
+verify_sha512 || {
+        echo " ERROR: Unable to verify sha512 for ${FILE}"
         exit 1
     }
 
