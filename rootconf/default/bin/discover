@@ -139,14 +139,50 @@ sd_localubifs()
 # DHCPv6 service discovery
 sd_dhcp6()
 {
-    # TODO
-    # log_info_msg "TODO: Checking for DHCPv6 ethmgmt configuration."
+    # Gated by onie_dhcp_type.  On machines whose per-platform
+    # /lib/onie/functions overlay predates these helpers, treat a
+    # missing helper as "DHCPv6 off" -- matches today's behavior and
+    # avoids a "not found" error at boot.
+    command -v onie_dhcp_type_v6_enabled > /dev/null 2>&1 || return 1
+    onie_dhcp_type_v6_enabled || return 1
+
+    # Machines with an older local /lib/onie/functions may not have
+    # udhcpc6_args; skip DHCPv6 discovery on those.
+    command -v udhcpc6_args > /dev/null 2>&1 || return 1
+
+    intf_list=$(net_intf)
+    udhcp_args="$(udhcpc6_args) -t 2 -T 2 -n"
+
+    # Request Boot File URL (Option 59)
+    udhcp_request_opts="-O 59"
+
+    # Initiate DHCP request on every interface in the list.  Stop after
+    # one works.
+
+    for i in $intf_list ; do
+        log_debug_msg "Trying DHCPv6 on interface: $i"
+        tmp=$(udhcpc6 $udhcp_args $udhcp_request_opts -i $i -s /lib/onie/udhcp6_sd) && break
+        tmp=
+    done
+
+    onie_disco="${onie_disco}${tmp##*ONIE_PARMS:}"
+    if [ -n "$onie_disco" ] ; then
+        return 0
+    fi
+
     return 1
 }
 
 # DHCPv4 service discovery
 sd_dhcp4()
 {
+    # Gated by onie_dhcp_type when the helper is available.  On
+    # machines whose per-platform /lib/onie/functions overlay predates
+    # these helpers, keep today's behavior: DHCPv4 on.
+    if command -v onie_dhcp_type_v4_enabled > /dev/null 2>&1 ; then
+        onie_dhcp_type_v4_enabled || return 1
+    fi
+
     intf_list=$(net_intf)
     udhcp_args="$(udhcpc_args) -t 2 -T 2 -n"
 
@@ -155,7 +191,7 @@ sd_dhcp4()
         udhcp_request_opts="$udhcp_request_opts -O $o"
     done
 
-    # Initate DHCP request on every interface in the list.  Stop after
+    # Initiate DHCP request on every interface in the list.  Stop after
     # one works.
 
     for i in $intf_list ; do
@@ -197,6 +233,9 @@ service_discovery()
     sd_static  && return
     sd_localfs
     sd_localubifs
+    # sd_dhcp6 runs before sd_dhcp4.  In dual-stack where both option 59
+    # (v6) and option 67 (v4) are advertised, sd_dhcp4's later append to
+    # $onie_disco wins -- v4 takes precedence for installer URL.
     sd_dhcp6
     sd_dhcp4
     sd_mdns
