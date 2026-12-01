@@ -9,10 +9,11 @@
 # This is a makefile fragment that defines the build of efibootmgr
 #
 
-EFIBOOTMGR_VERSION		= 16
+EFIBOOTMGR_VERSION		= 18
+# v18 matches efivar 39's efidp_format_device_path() signature.
 EFIBOOTMGR_TARBALL		= efibootmgr-$(EFIBOOTMGR_VERSION).tar.bz2
 EFIBOOTMGR_TARBALL_URLS		+= $(ONIE_MIRROR) \
-	http://github.com/rhboot/efibootmgr/releases/download/$(EFIBOOTMGR_VERSION)
+	https://github.com/rhboot/efibootmgr/releases/download/$(EFIBOOTMGR_VERSION)
 
 EFIBOOTMGR_BUILD_DIR		= $(USER_BUILDDIR)/efibootmgr
 EFIBOOTMGR_DIR			= $(EFIBOOTMGR_BUILD_DIR)/efibootmgr-$(EFIBOOTMGR_VERSION)
