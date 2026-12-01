@@ -1,0 +1,47 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Brad House <bhouse@nexthop.ai>
+Date: Fri, 10 Jul 2026 00:00:00 +0000
+Subject: [PATCH] efi/sb: verify via SHIM_LOCK when shim provides it
+
+shim 16 provides two protocols grub 2.14 can verify images with: its
+image-loader protocol and the legacy SHIM_LOCK verify protocol.  grub
+prefers the loader protocol when both exist.
+
+Through the loader protocol, ONIE's shim 16.1 refuses the 5.4.86 kernel
+kvm_x86_64 builds: grub reports "bad shim loader signature" although the
+kernel's Authenticode signature is valid and the same kernel verifies
+through SHIM_LOCK.  The cause is not identified.  It is not a missing
+.sbat section: a 6.18 kernel without one boots through the loader
+protocol.
+
+Prefer SHIM_LOCK when shim provides it.  The kernel's signature is still
+enforced against shim's keys, and SBAT enforcement up to grub itself is
+unchanged.
+
+Signed-off-by: Brad House <bhouse@nexthop.ai>
+---
+ grub-core/kern/efi/sb.c | 14 ++++++++++++++
+ 1 file changed, 14 insertions(+)
+
+--- a/grub-core/kern/efi/sb.c
++++ b/grub-core/kern/efi/sb.c
+@@ -236,6 +236,19 @@
+   shim_loader = grub_efi_locate_protocol (&shim_loader_guid, 0);
+   shim_lock = grub_efi_locate_protocol (&shim_lock_guid, 0);
+ 
++  /*
++   * ONIE: when shim provides the legacy SHIM_LOCK verify protocol, use it
++   * rather than shim's image-loader protocol.  Through the loader protocol
++   * shim 16.1 refuses older kernels such as 5.4.86 ("bad shim loader
++   * signature") although their signature is valid; the cause is not yet
++   * identified, and it is not a missing .sbat section (6.x kernels without
++   * one boot through the loader).  SHIM_LOCK still enforces the kernel
++   * signature against shim's keys, and SBAT enforcement up to grub itself
++   * is unchanged.
++   */
++  if (shim_lock != NULL)
++    shim_loader = NULL;
++
+   /* shim is missing, check if GRUB image is built with --disable-shim-lock. */
+   if (shim_loader == NULL && shim_lock == NULL)
+     {
