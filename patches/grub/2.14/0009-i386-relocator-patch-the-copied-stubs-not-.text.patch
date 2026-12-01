@@ -1,0 +1,129 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Brad House <bhouse@nexthop.ai>
+Date: Tue, 1 Dec 2026 00:00:00 +0000
+Subject: [PATCH] i386/relocator: patch the copied stubs, not .text
+
+The x86 relocator stubs keep their parameters as immediates inside their
+own code.  grub_relocator64_efi_boot(), grub_cpu_relocator_forward() and
+grub_cpu_relocator_backward() stored the values there, in the relocator
+module's .text, and then copied each stub out.  Since "nx: Set page
+permissions for loaded modules" (new in grub 2.14), grub_dl_set_mem_attrs()
+maps module .text read-only whenever the firmware provides the EFI
+Memory Attribute Protocol, so those stores page-fault (#PF, W:1 P:1).
+
+Every boot through the legacy x86 Linux loader reaches them.  Under
+Secure Boot, Debian's disable-efi-fallback-to-legacy patch no longer
+forces that loader, but grub still falls back to it for kernels without
+LoadFile2 initrd support (Linux < 5.8), as Debian does.  Seen with OVMF
+2025.11 (Ubuntu 26.04) booting Linux 5.4.
+
+Copy each stub first and write the values into the copy, at the same
+offset the symbol has inside the stub.  The grub_relocator32/16/64_boot()
+paths in lib/i386/relocator.c use the same pattern and are not changed
+here.  On x86_64-efi they are reached by the legacy Linux loader only for
+kernels older than boot protocol 2.12 or without XLF_KERNEL_64, and by
+the bsd, xnu and non-EFI multiboot loaders, which still fault under
+module NX.
+
+Signed-off-by: Brad House <bhouse@nexthop.ai>
+---
+ grub-core/lib/i386/relocator_common_c.c | 27 +++++++++++++++++++--------
+ grub-core/lib/x86_64/efi/relocator.c    | 29 +++++++++++++++++++++--------
+ 2 files changed, 40 insertions(+), 16 deletions(-)
+
+diff --git a/grub-core/lib/i386/relocator_common_c.c b/grub-core/lib/i386/relocator_common_c.c
+index c9c5efa..d10ab19 100644
+--- a/grub-core/lib/i386/relocator_common_c.c
++++ b/grub-core/lib/i386/relocator_common_c.c
+@@ -43,6 +43,17 @@ extern grub_size_t grub_relocator_forward_chunk_size;
+ 
+ #define RELOCATOR_SIZEOF(x)	(&grub_relocator##x##_end - &grub_relocator##x##_start)
+ 
++/*
++ * The relocator stubs keep their parameters as immediates inside their
++ * code, in this module's .text.  When the firmware provides the EFI Memory
++ * Attribute Protocol, grub_dl_set_mem_attrs() maps .text read-only, so
++ * the parameters are written into the copy of the stub instead.
++ */
++#define RELOCATOR_COPY_VAR(copy, x, type, var) \
++  (*(type *) ((grub_uint8_t *) (copy) \
++	      + ((grub_uint8_t *) &grub_relocator##x##_##var \
++		 - &grub_relocator##x##_start)))
++
+ grub_size_t grub_relocator_forward_size;
+ grub_size_t grub_relocator_backward_size;
+ grub_size_t grub_relocator_preamble_size = 0;
+@@ -192,22 +203,22 @@ void
+ grub_cpu_relocator_backward (void *ptr, void *src, void *dest,
+ 			     grub_size_t size)
+ {
+-  grub_relocator_backward_dest = dest;
+-  grub_relocator_backward_src = src;
+-  grub_relocator_backward_chunk_size = size;
+-
+   grub_memmove (ptr,
+ 		&grub_relocator_backward_start, RELOCATOR_SIZEOF (_backward));
++
++  RELOCATOR_COPY_VAR (ptr, _backward, void *, dest) = dest;
++  RELOCATOR_COPY_VAR (ptr, _backward, void *, src) = src;
++  RELOCATOR_COPY_VAR (ptr, _backward, grub_size_t, chunk_size) = size;
+ }
+ 
+ void
+ grub_cpu_relocator_forward (void *ptr, void *src, void *dest,
+ 			    grub_size_t size)
+ {
+-  grub_relocator_forward_dest = dest;
+-  grub_relocator_forward_src = src;
+-  grub_relocator_forward_chunk_size = size;
+-
+   grub_memmove (ptr,
+ 		&grub_relocator_forward_start, RELOCATOR_SIZEOF (_forward));
++
++  RELOCATOR_COPY_VAR (ptr, _forward, void *, dest) = dest;
++  RELOCATOR_COPY_VAR (ptr, _forward, void *, src) = src;
++  RELOCATOR_COPY_VAR (ptr, _forward, grub_size_t, chunk_size) = size;
+ }
+diff --git a/grub-core/lib/x86_64/efi/relocator.c b/grub-core/lib/x86_64/efi/relocator.c
+index 7d200a1..f664c02 100644
+--- a/grub-core/lib/x86_64/efi/relocator.c
++++ b/grub-core/lib/x86_64/efi/relocator.c
+@@ -56,17 +56,30 @@ grub_relocator64_efi_boot (struct grub_relocator *rel,
+   if (err)
+     return err;
+ 
+-  /* Do not touch %rsp! It points to EFI created stack. */
+-  grub_relocator64_rax = state.rax;
+-  grub_relocator64_rbx = state.rbx;
+-  grub_relocator64_rcx = state.rcx;
+-  grub_relocator64_rdx = state.rdx;
+-  grub_relocator64_rip = state.rip;
+-  grub_relocator64_rsi = state.rsi;
+-
++  /*
++   * The register values are immediates inside the relocator code, which
++   * lives in this module's .text.  When the firmware provides the EFI
++   * Memory Attribute Protocol, grub_dl_set_mem_attrs() maps .text
++   * read-only, so storing to those variables in place faults.  Copy the
++   * code to the chunk first and patch the copy instead.
++   *
++   * Do not touch %rsp! It points to EFI created stack.
++   */
+   grub_memmove (get_virtual_current_address (ch), &grub_relocator64_efi_start,
+ 		RELOCATOR_SIZEOF (64_efi));
+ 
++#define RELOCATOR64_EFI_VAR(x) \
++  (*(grub_uint64_t *) ((grub_uint8_t *) get_virtual_current_address (ch) \
++		       + ((grub_uint8_t *) &grub_relocator64_##x \
++			  - &grub_relocator64_efi_start)))
++  RELOCATOR64_EFI_VAR (rax) = state.rax;
++  RELOCATOR64_EFI_VAR (rbx) = state.rbx;
++  RELOCATOR64_EFI_VAR (rcx) = state.rcx;
++  RELOCATOR64_EFI_VAR (rdx) = state.rdx;
++  RELOCATOR64_EFI_VAR (rip) = state.rip;
++  RELOCATOR64_EFI_VAR (rsi) = state.rsi;
++#undef RELOCATOR64_EFI_VAR
++
+   err = grub_relocator_prepare_relocs (rel, get_physical_target_address (ch),
+ 				       &relst, NULL);
+   if (err)
