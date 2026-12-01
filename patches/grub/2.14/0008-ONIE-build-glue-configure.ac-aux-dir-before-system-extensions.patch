@@ -1,0 +1,37 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Brad House <bhouse@nexthop.ai>
+Date: Tue, 1 Dec 2026 00:00:00 +0000
+Subject: [PATCH] ONIE build glue: configure.ac: set the aux dir before
+ AC_USE_SYSTEM_EXTENSIONS
+
+ONIE build glue; not from Debian.
+
+Debian's efi-peimage.patch (0007) adds a module to Makefile.core.def,
+so the build now runs autogen.sh.  ONIE's CI build host is Debian 11
+(autoconf 2.69).  Under 2.69 the gnulib AC_USE_SYSTEM_EXTENSIONS that
+grub 2.14 bundles expands an auxiliary-directory search before
+AC_CONFIG_AUX_DIR([build-aux]) is seen, so configure fails with
+"cannot find install-sh, install.sh, or shtool".  The release tarball
+was generated with autoconf 2.71, which does not have the problem.
+
+Declare the aux dir first.  No functional change.
+
+Signed-off-by: Brad House <bhouse@nexthop.ai>
+---
+ configure.ac | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/configure.ac b/configure.ac
+index 47a96c3..559bf2f 100644
+--- a/configure.ac
++++ b/configure.ac
+@@ -43,8 +43,8 @@ AS_CASE(["$ERROR_PLATFORM_NOT_SUPPORT_SSP"],
+ # We don't want -g -O2 by default in CFLAGS
+ : ${CFLAGS=""}
+ 
+-AC_USE_SYSTEM_EXTENSIONS
+ AC_CONFIG_AUX_DIR([build-aux])
++AC_USE_SYSTEM_EXTENSIONS
+ 
+ # Checks for build, host and target systems.
+ AC_CANONICAL_BUILD
