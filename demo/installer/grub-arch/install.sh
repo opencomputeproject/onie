@@ -317,8 +317,15 @@ demo_install_uefi_grub()
     # So that it is not necessary to set "ONIE" as default boot
     # mode in diag's grub.cfg.
     if [ "$demo_type" = "DIAG" ] ; then
-        boot_num=$(efibootmgr -v | grep "ONIE: " | grep ')/File(' | \
+        # UEFI_LOADER_RE comes from the running ONIE's onie-blkdev-common.
+        # Older ONIE releases do not define it; use the same pattern.
+        [ -n "$UEFI_LOADER_RE" ] || UEFI_LOADER_RE='\)/(File\()?\\'
+        boot_num=$(efibootmgr -v | grep "ONIE: " | grep -E "$UEFI_LOADER_RE" | \
             tail -n 1 | awk '{ print $1 }' | sed -e 's/Boot//' -e 's/\*//')
+        if [ -z "$boot_num" ] ; then
+            echo "WARNING: ONIE boot entry not found, leaving BootOrder unchanged"
+            return 0
+        fi
         boot_order=$(efibootmgr | grep BootOrder: | awk '{ print $2 }' | \
             sed -e s/,$boot_num// -e s/$boot_num,// -e s/$boot_num//)
         if [ -n "$boot_order" ] ; then
