@@ -267,6 +267,7 @@ if [ "$UEFI_ENABLE" = "yes" ] ; then
 	part_msdos
 	part_gpt
 	password_pbkdf2
+	peimage
 	png
 	raid5rec
 	raid6rec
@@ -304,6 +305,7 @@ if [ "$UEFI_ENABLE" = "yes" ] ; then
 sbat,1,SBAT Version,sbat,1,https://github.com/rhboot/shim/blob/main/SBAT.md
 grub,5,Free Software Foundation,grub,${grub_version},https://www.gnu.org/software/grub/
 grub.onie,1,Open Compute Project,grub,${grub_version},https://github.com/opencomputeproject/onie
+grub.peimage,2,Canonical,grub2,2.14-5,https://salsa.debian.org/grub-team/grub/-/blob/master/debian/patches/secure-boot/efi-peimage.patch
 EOF
     $GRUB_HOST_BIN_UEFI_DIR/grub-mkimage \
         --format=${ARCH}-efi \
