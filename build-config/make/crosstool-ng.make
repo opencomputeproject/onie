@@ -20,7 +20,7 @@ GCC_VERSION 			?= 14.4.0
 
 # https://uclibc-ng.org/
 XTOOLS_LIBC 			?= uClibc-ng
-XTOOLS_LIBC_VERSION 		?= 1.0.54
+XTOOLS_LIBC_VERSION 		?= 1.0.60
 
 # Kernel-headers version the cross toolchain (uClibc) is built against.
 # Deliberately decoupled from LINUX_VERSION (the image kernel): a libc
