@@ -33,6 +33,27 @@ default_chainloader="+1"
 [ "${onie_firmware}" = "coreboot" ] && default_chainloader=/grub/i386-coreboot/core.elf
 uefi_root=/boot/efi
 onie_uefi_loader="EFI/onie/%%UEFI_BOOT_LOADER%%"
+
+# Print a UEFI chainload of $1, each line prefixed by the indent $2.
+# shim >= 16 leaves its verification protocols installed while the image it
+# started runs, so when one vendor's grub chainloads another vendor's shim (a
+# NOS chainloading ONIE, ONIE chainloading a DIAG image), the inner grub may
+# verify its kernel against the outer shim's keys.  "chainloader
+# --release-shim" hides the running shim's protocols from the chainloaded
+# one.  grub refuses the option when the target is not a shim, and a grub
+# without the option fails on it too, so both fall back to a plain
+# chainloader.
+uefi_chainload()
+{
+    cat <<EOF
+${2}if chainloader --release-shim $1 ; then
+${2}	true
+${2}else
+${2}	chainloader $1
+${2}fi
+EOF
+}
+
 if [ -d "/sys/firmware/efi/efivars" ] && [ -r "${uefi_root}/${onie_uefi_loader}" ] ; then
     uefi_uuid=$(grub-probe --target=fs_uuid "${uefi_root}/${onie_uefi_loader}") || {
         echo "ERROR: grub-probe failed" > /dev/stderr
@@ -46,7 +67,7 @@ menuentry ONIE {
 	set root='(hd0,gpt1)'
 	search --no-floppy --fs-uuid --set=root ${uefi_uuid}
 	echo	'Loading ONIE ...'
-	chainloader /${onie_uefi_loader}
+$(uefi_chainload /${onie_uefi_loader} '	')
 }
 EOF
 else
@@ -83,7 +104,7 @@ function diag_bootcmd {
   set root='(hd0,gpt1)'
   search --no-floppy --fs-uuid --set=root $uefi_uuid
   echo    "Loading $diag_label \$onie_build_platform ..."
-  chainloader /$diag_uefi_grub
+$(uefi_chainload /$diag_uefi_grub '  ')
   boot
 }
 EOF
