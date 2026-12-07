@@ -1,0 +1,346 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Brad House <bhouse@nexthop.ai>
+Date: Mon, 7 Dec 2026 00:00:00 +0000
+Subject: [PATCH] efi/chainloader: add --release-shim to hide the running shim
+ from a chainloaded shim
+
+shim >= 16 leaves its SHIM_LOCK and image-loader protocols installed
+while the image it started runs.  When grub chainloads another vendor's
+shim (a NOS grub chainloading ONIE, or ONIE chainloading a DIAG image),
+the inner shim adds its own SHIM_LOCK and the inner grub may find the
+outer one first, verifying its kernel against the wrong trust ("invalid
+signature").
+
+With --release-shim, grub uninstalls every SHIM_LOCK and
+SHIM_IMAGE_LOADER instance just before StartImage, keeping each shim
+handle alive with a placeholder protocol, and reinstalls them if the
+image returns.  The option is honoured only when the already-verified
+image is itself a shim (a .vendor_cert section or a "shim," SBAT entry),
+so the chainloaded code always brings its own verification.  Any failed
+release aborts the boot.
+
+Origin: sonic-net/sonic-buildimage#31169,
+src/grub2/debian-patches/efi-chainloader-release-shim.patch, written
+against Debian grub2 2.14-5.  Upstream grub 2.14 passes the bare image
+handle as the loader context, so here a small context struct carries the
+flag; the release, restore and shim-detection code is unchanged.
+
+Signed-off-by: Brad House <bhouse@nexthop.ai>
+---
+ grub-core/loader/efi/chainloader.c | 244 ++++++++++++++++++++++++++++-
+ 1 file changed, 240 insertions(+), 4 deletions(-)
+
+diff --git a/grub-core/loader/efi/chainloader.c b/grub-core/loader/efi/chainloader.c
+index e77bd86..0f7cb3b 100644
+--- a/grub-core/loader/efi/chainloader.c
++++ b/grub-core/loader/efi/chainloader.c
+@@ -46,10 +46,205 @@ GRUB_MOD_LICENSE ("GPLv3+");
+ 
+ static grub_dl_t my_mod;
+ 
++/*
++ * --release-shim: shim >= 16 leaves its SHIM_LOCK and image-loader protocols
++ * installed when it starts another image, and a nested shim's own cleanup
++ * only removes its own instance.  When the chainloaded image is another
++ * vendor's shim, that shim's grub then finds the outer shim's protocols
++ * first and verifies against the wrong trust.  With this option the outer
++ * protocols are uninstalled just before StartImage and put back if the
++ * image returns.  It is honoured only for images that are themselves shims,
++ * so the chainloaded code always brings its own verification.
++ */
++struct grub_chainloader_context
++{
++  grub_efi_handle_t image_handle;
++  int release_shim;
++};
++
++#define RELEASE_MAX 8
++struct released_proto
++{
++  grub_efi_handle_t handle;
++  grub_guid_t guid;
++  void *iface;
++};
++
++/* Placeholder keeping a shim handle alive while its protocols are removed.  */
++static grub_guid_t release_keep_guid =
++  { 0x5e1ea5ed, 0x5b1d, 0x4d0e, { 0x9a, 0x3c, 0x6e, 0x78, 0x74, 0x68, 0x6f, 0x70 } };
++static int release_keep_iface;
++
++static grub_guid_t shim_guids[] = { GRUB_EFI_SHIM_LOCK_GUID,
++				    GRUB_EFI_SHIM_IMAGE_LOADER_GUID };
++
++static void
++restore_shim_protocols (struct released_proto *rel, grub_size_t n,
++			grub_efi_handle_t *kept, grub_size_t nkept)
++{
++  grub_efi_boot_services_t *b = grub_efi_system_table->boot_services;
++  grub_size_t i;
++
++  for (i = n; i-- > 0;)
++    {
++      grub_efi_handle_t h = rel[i].handle;
++
++      if (b->install_protocol_interface (&h, &rel[i].guid,
++					 GRUB_EFI_NATIVE_INTERFACE, rel[i].iface)
++	  != GRUB_EFI_SUCCESS)
++	grub_printf ("chainloader: could not restore shim protocol\n");
++    }
++  for (i = 0; i < nkept; i++)
++    b->uninstall_protocol_interface (kept[i], &release_keep_guid,
++				     &release_keep_iface);
++}
++
++/* Returns the number released, or -1 (with nothing left released) on failure.  */
++static int
++release_shim_protocols (struct released_proto *rel,
++			grub_efi_handle_t *kept, grub_size_t *nkept)
++{
++  grub_efi_boot_services_t *b = grub_efi_system_table->boot_services;
++  grub_size_t n = 0, g;
++
++  *nkept = 0;
++  for (g = 0; g < ARRAY_SIZE (shim_guids); g++)
++    {
++      grub_efi_uintn_t num = 0, i;
++      grub_efi_handle_t *handles;
++
++      handles = grub_efi_locate_handle (GRUB_EFI_BY_PROTOCOL, &shim_guids[g],
++					0, &num);
++      for (i = 0; handles && i < num; i++)
++	{
++	  grub_size_t k;
++	  void *iface = NULL;
++
++	  if (n == RELEASE_MAX || *nkept == RELEASE_MAX)
++	    goto fail;
++	  for (k = 0; k < *nkept && kept[k] != handles[i]; k++)
++	    ;
++	  if (k == *nkept)
++	    {
++	      grub_efi_handle_t h = handles[i];
++
++	      if (b->install_protocol_interface (&h, &release_keep_guid,
++						 GRUB_EFI_NATIVE_INTERFACE,
++						 &release_keep_iface)
++		  != GRUB_EFI_SUCCESS)
++		goto fail;
++	      kept[(*nkept)++] = handles[i];
++	    }
++	  if (b->handle_protocol (handles[i], &shim_guids[g], &iface)
++	      != GRUB_EFI_SUCCESS
++	      || b->uninstall_protocol_interface (handles[i], &shim_guids[g],
++						  iface) != GRUB_EFI_SUCCESS)
++	    goto fail;
++	  rel[n].handle = handles[i];
++	  rel[n].guid = shim_guids[g];
++	  rel[n].iface = iface;
++	  n++;
++	}
++      grub_free (handles);
++      continue;
++    fail:
++      grub_free (handles);
++      restore_shim_protocols (rel, n, kept, *nkept);
++      *nkept = 0;
++      return -1;
++    }
++  return (int) n;
++}
++
++/* Section name, resolving the COFF string table for "/NNN" long names
++   (".vendor_cert" is longer than the 8 bytes a section header holds).  */
++static const char *
++pe_section_name (const grub_uint8_t *img, grub_size_t size, grub_uint32_t pe,
++		 const grub_uint8_t *hdr, grub_size_t *maxlen)
++{
++  grub_uint32_t symtab, nsyms, off = 0;
++  grub_size_t strtab;
++  int i;
++
++  *maxlen = 8;
++  if (hdr[0] != '/')
++    return (const char *) hdr;
++  for (i = 1; i < 8 && hdr[i] >= '0' && hdr[i] <= '9'; i++)
++    off = off * 10 + (hdr[i] - '0');
++  symtab = grub_le_to_cpu32 (grub_get_unaligned32 (img + pe + 12));
++  nsyms = grub_le_to_cpu32 (grub_get_unaligned32 (img + pe + 16));
++  strtab = (grub_size_t) symtab + (grub_size_t) nsyms * 18;
++  if (symtab == 0 || strtab >= size || off >= size - strtab)
++    return NULL;
++  *maxlen = size - strtab - off;
++  return (const char *) img + strtab + off;
++}
++
++static int
++pe_name_is (const char *name, grub_size_t maxlen, const char *want)
++{
++  grub_size_t n = grub_strlen (want);
++
++  if (name == NULL || maxlen < n || grub_memcmp (name, want, n) != 0)
++    return 0;
++  return maxlen == n || name[n] == '\0';
++}
++
++/* Whether a PE image is a shim: it carries a .vendor_cert section, or a
++   "shim," SBAT entry.  */
++static int
++image_is_shim (const grub_uint8_t *img, grub_size_t size)
++{
++  grub_uint32_t pe, nsec, opt, i, off;
++
++  if (size < 0x40 || img[0] != 'M' || img[1] != 'Z')
++    return 0;
++  pe = grub_le_to_cpu32 (grub_get_unaligned32 (img + 0x3c));
++  if (pe > size - 24 || grub_memcmp (img + pe, "PE\0\0", 4) != 0)
++    return 0;
++  nsec = grub_le_to_cpu16 (grub_get_unaligned16 (img + pe + 6));
++  opt = grub_le_to_cpu16 (grub_get_unaligned16 (img + pe + 20));
++  off = pe + 24 + opt;
++  for (i = 0; i < nsec; i++, off += 40)
++    {
++      grub_uint32_t raw_size, raw_ptr;
++      grub_size_t maxlen;
++      const char *name;
++
++      if (off > size - 40)
++	return 0;
++      name = pe_section_name (img, size, pe, img + off, &maxlen);
++      if (pe_name_is (name, maxlen, ".vendor_cert"))
++	return 1;
++      if (!pe_name_is (name, maxlen, ".sbat"))
++	continue;
++      raw_size = grub_le_to_cpu32 (grub_get_unaligned32 (img + off + 16));
++      raw_ptr = grub_le_to_cpu32 (grub_get_unaligned32 (img + off + 20));
++      if (raw_ptr > size || raw_size > size - raw_ptr)
++	return 0;
++      {
++	const char *p = (const char *) img + raw_ptr;
++	const char *end = p + raw_size;
++
++	while (p < end)
++	  {
++	    if (end - p >= 5 && grub_memcmp (p, "shim,", 5) == 0)
++	      return 1;
++	    while (p < end && *p != '\n')
++	      p++;
++	    p++;
++	  }
++      }
++    }
++  return 0;
++}
++
++
+ static grub_err_t
+ grub_chainloader_unload (void *context)
+ {
+-  grub_efi_handle_t image_handle = (grub_efi_handle_t) context;
++  struct grub_chainloader_context *ctx = context;
++  grub_efi_handle_t image_handle = ctx->image_handle;
+   grub_efi_loaded_image_t *loaded_image;
+ 
+   loaded_image = grub_efi_get_loaded_image (image_handle);
+@@ -57,6 +252,7 @@ grub_chainloader_unload (void *context)
+     grub_free (loaded_image->load_options);
+ 
+   grub_efi_unload_image (image_handle);
++  grub_free (ctx);
+ 
+   grub_dl_unref (my_mod);
+   return GRUB_ERR_NONE;
+@@ -65,14 +261,30 @@ grub_chainloader_unload (void *context)
+ static grub_err_t
+ grub_chainloader_boot (void *context)
+ {
+-  grub_efi_handle_t image_handle = (grub_efi_handle_t) context;
++  struct grub_chainloader_context *ctx = context;
++  grub_efi_handle_t image_handle = ctx->image_handle;
+   grub_efi_boot_services_t *b;
+   grub_efi_status_t status;
+   grub_efi_uintn_t exit_data_size;
+   grub_efi_char16_t *exit_data = NULL;
++  struct released_proto rel[RELEASE_MAX];
++  grub_efi_handle_t kept[RELEASE_MAX];
++  grub_size_t nkept = 0;
++  int nrel = 0;
+ 
+   b = grub_efi_system_table->boot_services;
++  if (ctx->release_shim)
++    {
++      nrel = release_shim_protocols (rel, kept, &nkept);
++      if (nrel < 0)
++	return grub_error (GRUB_ERR_BAD_OS,
++			   "chainloader: could not release shim protocols");
++      grub_printf ("chainloader: released %d shim protocol instance(s)\n",
++		   nrel);
++    }
+   status = grub_efi_start_image (image_handle, &exit_data_size, &exit_data);
++  if (nrel > 0 || nkept > 0)
++    restore_shim_protocols (rel, (grub_size_t) nrel, kept, nkept);
+   if (status != GRUB_EFI_SUCCESS)
+     {
+       if (exit_data)
+@@ -225,6 +437,15 @@ grub_cmd_chainloader (grub_command_t cmd __attribute__ ((unused)),
+   grub_efi_uintn_t pages = 0;
+   grub_efi_char16_t *cmdline = NULL;
+   grub_efi_handle_t image_handle = NULL;
++  struct grub_chainloader_context *ctx = NULL;
++  int release_shim = 0;
++
++  if (argc > 0 && grub_strcmp (argv[0], "--release-shim") == 0)
++    {
++      release_shim = 1;
++      argc--;
++      argv++;
++    }
+ 
+   if (argc == 0)
+     return grub_error (GRUB_ERR_BAD_ARGUMENT, N_("filename expected"));
+@@ -338,6 +559,12 @@ grub_cmd_chainloader (grub_command_t cmd __attribute__ ((unused)),
+     }
+ #endif
+ 
++  if (release_shim && !image_is_shim (boot_image, size))
++    {
++      grub_error (GRUB_ERR_BAD_OS, "--release-shim: %s is not a shim", filename);
++      goto fail;
++    }
++
+   image_handle = grub_efi_get_last_verified_image_handle ();
+   if (image_handle == NULL)
+     {
+@@ -395,6 +622,12 @@ grub_cmd_chainloader (grub_command_t cmd __attribute__ ((unused)),
+       loaded_image->load_options_size = len;
+     }
+ 
++  ctx = grub_malloc (sizeof (*ctx));
++  if (ctx == NULL)
++    goto fail;
++  ctx->image_handle = image_handle;
++  ctx->release_shim = release_shim;
++
+   grub_file_close (file);
+   grub_device_close (dev);
+ 
+@@ -402,7 +635,7 @@ grub_cmd_chainloader (grub_command_t cmd __attribute__ ((unused)),
+   b->free_pages (address, pages);
+   grub_free (file_path);
+ 
+-  grub_loader_set_ex (grub_chainloader_boot, grub_chainloader_unload, image_handle, 0);
++  grub_loader_set_ex (grub_chainloader_boot, grub_chainloader_unload, ctx, 0);
+   return 0;
+ 
+  fail:
+@@ -432,7 +665,10 @@ static grub_command_t cmd;
+ GRUB_MOD_INIT(chainloader)
+ {
+   cmd = grub_register_command ("chainloader", grub_cmd_chainloader,
+-			       0, N_("Load another boot loader."));
++			       N_("[--release-shim] FILE [ARGS...]"),
++			       N_("Load another boot loader.  --release-shim hides"
++				  " the running shim's protocols from a"
++				  " chainloaded shim."));
+   my_mod = mod;
+ }
+ 
