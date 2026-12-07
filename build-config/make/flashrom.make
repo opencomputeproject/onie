@@ -9,7 +9,7 @@
 # This is a makefile fragment that defines the build of flashrom
 #
 
-FLASHROM_VERSION		= 1.7.0
+FLASHROM_VERSION		= 1.8.0
 FLASHROM_TARBALL		= flashrom-v$(FLASHROM_VERSION).tar.xz
 FLASHROM_TARBALL_URLS		+= $(ONIE_MIRROR) https://download.flashrom.org/releases/
 FLASHROM_BUILD_DIR		= $(USER_BUILDDIR)/flashrom
