@@ -30,6 +30,33 @@
 #               that failed to enroll cannot pass merely by booting unverified.
 #               Also runs a NEGATIVE control with the db omitted, which MUST be
 #               rejected (proves SB is enforcing, not merely permissive).
+#               Then a KERNEL-level negative: the positive varstore again, but
+#               the ISO's kernel has its Authenticode signature stripped
+#               (sbattach --remove).  The firmware accepts shim and grub, so
+#               this boot reaches GRUB, and it is shim/grub that must refuse
+#               the kernel.  A swap control boots the same ISO rebuild with
+#               the original signed kernel put back, so a failure of the
+#               tampered boot cannot be blamed on the rebuild itself.
+#
+# How to read the kernel-level negative (secureboot mode):
+#   swap control boots, tampered boot reaches GRUB, never reaches userspace,
+#     logs a kernel verification error (KERNEL_REJECT below) and grub
+#     abandons the entry before the timeout
+#       -> PASS: grub/shim enforce the kernel signature.
+#   tampered boot reaches userspace ("Info: BIOS mode:")
+#       -> FAIL: kernel verification fails open (the class of bug the old
+#          is_sb_enabled check had).
+#   tampered boot runs into the timeout
+#       -> FAIL: neither refused nor booted in time; a slow fail-open boot
+#          cannot be ruled out.
+#   tampered boot stops without a kernel verification error
+#       -> FAIL: something else stopped it (rebuilt ISO broken, grub never
+#          ran, kernel not found), which proves nothing about verification.
+#   swap control does not boot
+#       -> FAIL (harness): the ISO rebuild breaks booting, so the tampered
+#          result means nothing.
+#   the stripped kernel still carries a signature, or is byte-identical to
+#   the original -> harness error (exit 2): the tampering did not happen.
 #
 # Each boot writes three logs beside <serial_log>: the serial console itself,
 # -firmware.log (the OVMF debug console, empty unless the host has a debug OVMF
@@ -41,7 +68,8 @@
 #         KEYS_DIR=<dir>      encryption/machines/kvm_x86_64/keys (secureboot)
 #
 # Requires on the host: qemu-system-x86_64, ovmf (apt: qemu-system-x86 ovmf).
-# secureboot mode additionally needs virt-fw-vars (apt: python3-virt-firmware).
+# secureboot mode additionally needs virt-fw-vars (apt: python3-virt-firmware),
+# xorriso and sbattach/sbverify (apt: xorriso sbsigntool).
 # On GitHub Actions, add the kvm udev rule first so /dev/kvm is usable; QEMU
 # falls back to TCG automatically via accel=kvm:tcg if KVM is unavailable.
 
@@ -59,6 +87,17 @@ BOOT_MODE="${BOOT_MODE:-relaxed}"
 #               or, unexpectedly, reached GRUB/ONIE (caught by the assertions).
 READY_BOOT='Please press Enter to activate this console|discover: (ONIE|Rescue)|Starting ONIE Service Discovery'
 READY_NEG='Security Violation|Access Denied|verification failed|GNU GRUB|ONIE: (OS Install|Rescue) Mode'
+#  READY_TAMPER - the kernel-level negative has resolved: grub refused the
+#               kernel and gave up on its menu entries (expected), or the
+#               kernel booted anyway (caught by the assertions).
+#  KERNEL_REJECT - what grub prints when shim's SHIM_LOCK protocol refuses the
+#               tampered kernel, as observed under grub 2.14:
+#                 error: .../grub-core/kern/efi/sb.c:shim_lock_verifier_write:212:bad shim lock signature.
+#               (grub 2.06-2.12 said "bad shim signature".)  GRUB wraps its
+#               error lines at arbitrary points, so it is matched against the
+#               log with line breaks removed (flat_log).
+KERNEL_REJECT='bad shim (lock )?signature'
+GRUB_GAVE_UP='Failed to boot both default and fallback entries'
 
 # A milestone only ONIE userspace can produce.  The strings this check used to
 # match -- "ONIE: Rescue Mode ..." and "Version   :" -- are echoed by GRUB
@@ -68,6 +107,12 @@ READY_NEG='Security Violation|Access Denied|verification failed|GNU GRUB|ONIE: (
 # userspace.  "Info: BIOS mode:" is printed unconditionally during sysinit by
 # rootconf/grub-arch/sysroot-lib-onie/init-arch and cannot come from GRUB.
 USERSPACE_UP='Info: BIOS mode:'
+#  GRUB_ABANDONED - grub gave up on the menu entry after the refusal.  The
+#               tampered boot must end here, not at the timeout: a fail-open
+#               kernel too slow to reach userspace within the cap would
+#               otherwise pass ("quiet" hides the kernel's own early lines).
+GRUB_ABANDONED="$GRUB_GAVE_UP|you need to load the kernel first"
+READY_TAMPER="$GRUB_ABANDONED|$USERSPACE_UP|$READY_BOOT"
 
 # The same init-arch reports the firmware's Secure Boot state, read from the
 # SecureBoot EFI variable via efivar.  Asserting it in the guest is direct
@@ -223,6 +268,9 @@ assert_booted() {  # <logfile> [expected secure boot state: active|inactive]
             ;;
     esac
 }
+flat_log() {  # <logfile>: the log as one line, for messages GRUB wraps
+    sed 's/\x1b\[[0-9;?]*[A-Za-z]//g; s/\x1b[=>]//g' "$1" | tr -d '\r\n'
+}
 dump_tail() {  # <logfile>
     echo "---- serial tail ($1) ----"
     sed 's/\x1b\[[0-9;?]*[A-Za-z]//g; s/\x1b[=>]//g; s/\r/\n/g' "$1" \
@@ -271,6 +319,9 @@ elif [ "$BOOT_MODE" = "secureboot" ]; then
     [ -d "$KEYS_DIR" ] || { echo "ERROR: KEYS_DIR not a directory: $KEYS_DIR" >&2; exit 2; }
     [ -n "$OVMF_CODE_SB" ] || { echo "ERROR: secboot OVMF not found (OVMF_CODE_4M.secboot.fd)" >&2; exit 2; }
     command -v virt-fw-vars >/dev/null || { echo "ERROR: virt-fw-vars missing (apt install python3-virt-firmware)" >&2; exit 2; }
+    for t in xorriso sbattach sbverify; do
+        command -v "$t" >/dev/null || { echo "ERROR: $t missing (apt install xorriso sbsigntool)" >&2; exit 2; }
+    done
 
     PK="$KEYS_DIR/HW/efi-keys/HW-platform-key-cert.pem"
     KEK_SW="$KEYS_DIR/SW/efi-keys/SW-key-exchange-key-cert.pem"
@@ -293,6 +344,9 @@ elif [ "$BOOT_MODE" = "secureboot" ]; then
         --add-db  "$SB_OWNER_GUID" "$DB_SW"  --add-db  "$SB_OWNER_GUID" "$DB_HW"
 
     echo "== [secureboot] booting SB-ENFORCED (must boot) =="
+    # Keep a pristine copy: each later boot on the positive keys gets a fresh
+    # one instead of the varstore this boot has written to.
+    cp "$WORK/vars.pos.fd" "$WORK/vars.pos.clean.fd"
     run_qemu "$READY_BOOT" "$OVMF_CODE_SB" "$WORK/vars.pos.fd" "$SERIAL_LOG" "${SB_QEMU_ARGS[@]}"
     echo "== milestones =="
     # Requiring "Info: Secure Boot: Active." here is what upgrades the negative
@@ -351,6 +405,86 @@ elif [ "$BOOT_MODE" = "secureboot" ]; then
         echo "         rejection inferred from absence-of-boot only"
     fi
     [ -f "$NEG_LOG" ] && [ "$fail" -ne 0 ] && dump_tail "$NEG_LOG"
+
+    # Kernel-level negative.  The varstore above only proves the firmware
+    # refuses shim; this proves shim/grub refuse an unsigned kernel.  Find the
+    # kernel in the ISO rather than assuming its name, then rebuild the ISO
+    # twice with xorriso's boot-image replay: once with the original signed
+    # kernel put back (swap control) and once with the signature stripped.
+    echo "== [secureboot] kernel-level negative: rebuilding ISO =="
+    mapfile -t KPATHS < <(xorriso -indev "$ISO" -find / -type f -name 'vmlinuz*' 2>/dev/null \
+                          | sed "s/^'//; s/'\$//")
+    [ "${#KPATHS[@]}" -eq 1 ] || {
+        echo "ERROR: expected one vmlinuz* in the ISO, found ${#KPATHS[@]}: ${KPATHS[*]}" >&2; exit 2; }
+    KPATH="${KPATHS[0]}"
+    KSIGNED="$WORK/kernel.signed"; KBAD="$WORK/kernel.unsigned"
+    xorriso -osirrox on -indev "$ISO" -extract "$KPATH" "$KSIGNED" >/dev/null 2>&1 && [ -s "$KSIGNED" ] || {
+        echo "ERROR: could not extract $KPATH from the ISO" >&2; exit 2; }
+    sbverify --list "$KSIGNED" 2>/dev/null | grep -q '^signature 1' || {
+        echo "ERROR: $KPATH in the ISO is not signed; nothing to strip" >&2; exit 2; }
+    cp "$KSIGNED" "$KBAD"; chmod u+w "$KBAD"
+    sbattach --remove "$KBAD" >/dev/null 2>&1 || { echo "ERROR: sbattach --remove failed" >&2; exit 2; }
+    # Gate the tampering itself: an unchanged or still-signed kernel would turn
+    # this into a second positive run.
+    if sbverify --list "$KBAD" 2>/dev/null | grep -q '^signature'; then
+        echo "ERROR: kernel still carries a signature after sbattach --remove" >&2; exit 2; fi
+    cmp -s "$KSIGNED" "$KBAD" && { echo "ERROR: stripped kernel is identical to the signed one" >&2; exit 2; }
+    echo "   kernel     : $KPATH (signature stripped: $(stat -c %s "$KSIGNED") -> $(stat -c %s "$KBAD") bytes)"
+    # The replay re-issues every recorded boot command, and one of them ("mark
+    # efi.img as an MBR partition") is SORRY-level on an ISO without GPT;
+    # xorriso exits non-zero on SORRY by default although it writes the image.
+    # Only FAILURE or worse fails the rebuild; the swap control boot below is
+    # what proves the rebuilt image is sound.
+    replay_iso() {  # <kernel file> <output iso>
+        xorriso -return_with FAILURE 32 -indev "$ISO" -outdev "$2" -boot_image any replay \
+                -update "$1" "$KPATH" >"$2.xorriso.log" 2>&1 && [ -s "$2" ] || {
+            echo "ERROR: xorriso could not rebuild the ISO:" >&2; sed 's/^/   /' "$2.xorriso.log" >&2; exit 2; }
+    }
+    replay_iso "$KSIGNED" "$WORK/swap.iso"
+    replay_iso "$KBAD"    "$WORK/tamper.iso"
+
+    SWAP_LOG="${SERIAL_LOG%.log}-swap.log"; [ "$SWAP_LOG" = "$SERIAL_LOG" ] && SWAP_LOG="$SERIAL_LOG.swap"
+    TAMPER_LOG="${SERIAL_LOG%.log}-tamper.log"; [ "$TAMPER_LOG" = "$SERIAL_LOG" ] && TAMPER_LOG="$SERIAL_LOG.tamper"
+
+    echo "== [secureboot] booting SWAP CONTROL (rebuilt ISO, signed kernel: must boot) =="
+    cp "$WORK/vars.pos.clean.fd" "$WORK/vars.swap.fd"
+    ( ISO="$WORK/swap.iso"; run_qemu "$READY_BOOT" "$OVMF_CODE_SB" "$WORK/vars.swap.fd" "$SWAP_LOG" "${SB_QEMU_ARGS[@]}" ) || exit $?
+    echo "== swap control milestones =="
+    # fail is a flag, not a counter: clear it to see this boot's own verdict.
+    fail_before=$fail; fail=0
+    assert_booted "$SWAP_LOG" active
+    swap_bad=$fail; fail=$(( fail_before | swap_bad ))
+    [ "$swap_bad" -ne 0 ] && {
+        echo "   FAIL  the ISO rebuild alone breaks booting; the tampered result below means nothing"
+        dump_tail "$SWAP_LOG"; }
+
+    echo "== [secureboot] booting TAMPERED kernel (unsigned: must be REJECTED) =="
+    ( TIMEOUT=$(( TIMEOUT < 120 ? TIMEOUT : 120 )); ISO="$WORK/tamper.iso"
+      cp "$WORK/vars.pos.clean.fd" "$WORK/vars.tamper.fd"
+      run_qemu "$READY_TAMPER" "$OVMF_CODE_SB" "$WORK/vars.tamper.fd" "$TAMPER_LOG" "${SB_QEMU_ARGS[@]}" ) || exit $?
+    echo "== tampered-kernel assertions =="
+    fail_before=$fail; fail=0
+    # Reaching GRUB shows the firmware accepted shim and grub, so the refusal
+    # below happened at the kernel, not at the firmware.
+    chk "$TAMPER_LOG" "GRUB reached (firmware accepted shim and grub)" 'GNU GRUB|Booting .ONIE|ONIE: Rescue Mode'
+    if grep -Eaq "$USERSPACE_UP" "$TAMPER_LOG"; then
+        echo "   FAIL  ONIE userspace came up on an unsigned kernel -> kernel verification fails open"
+        fail=1
+    elif ! flat_log "$TAMPER_LOG" | grep -Eaq "$GRUB_ABANDONED"; then
+        echo "   FAIL  the boot ran into the timeout instead of grub abandoning the entry (/$GRUB_ABANDONED/)"
+        fail=1
+    else
+        echo "   PASS  unsigned kernel never reached userspace; grub abandoned the entry"
+    fi
+    if flat_log "$TAMPER_LOG" | grep -Eaq "$KERNEL_REJECT"; then
+        echo "   PASS  shim/grub rejected the unsigned kernel:"
+        flat_log "$TAMPER_LOG" | grep -Eao "[A-Za-z_]*:[0-9]*:$KERNEL_REJECT" | sort -u | sed 's/^/         /' | head -3
+    else
+        echo "   FAIL  no kernel verification error logged (/$KERNEL_REJECT/); the boot stopped for another reason"
+        fail=1
+    fi
+    [ "$fail" -ne 0 ] && dump_tail "$TAMPER_LOG"
+    fail=$(( fail_before | fail ))
 
 else
     echo "ERROR: unknown BOOT_MODE '$BOOT_MODE' (expected relaxed|secureboot)" >&2

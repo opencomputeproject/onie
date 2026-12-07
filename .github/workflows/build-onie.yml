@@ -378,8 +378,10 @@ jobs:
     name: Boot test kvm_x86_64
     needs: build
     runs-on: ubuntu-latest
-    # Three boots at up to 300s each plus package install and artifact
-    # download; this catches a QEMU that outlives the harness's own TIMEOUT.
+    # Five boots (relaxed, SB positive, SB negative, swap control, tampered
+    # kernel), the long ones at up to 300s each, plus package install and
+    # artifact download; this catches a QEMU that outlives the harness's own
+    # TIMEOUT.
     timeout-minutes: 45
     steps:
       - name: Checkout
@@ -394,7 +396,8 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            qemu-system-x86 qemu-utils ovmf python3-virt-firmware
+            qemu-system-x86 qemu-utils ovmf python3-virt-firmware \
+            xorriso sbsigntool
       - name: Download kvm recovery image
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
@@ -414,7 +417,9 @@ jobs:
               build/images/onie-recovery-x86_64-kvm_x86_64-r0.iso 300
       # SB-enforced: enroll the demo PK/KEK/db, boot the secboot OVMF on
       # q35,smm=on, and assert the shim/grub/kernel chain verifies (plus a
-      # negative control with db omitted that MUST be rejected).  This is the
+      # negative control with db omitted that MUST be rejected, and a boot of
+      # the ISO with its kernel's signature stripped that shim/grub MUST
+      # refuse; xorriso and sbsigntool rebuild that ISO).  This is the
       # signal that catches a broken signing chain in the grub/shim/kernel
       # modernization PRs even when the image otherwise builds and boots.
       - name: Boot ONIE (SB-enforced) and assert the signing chain verifies
