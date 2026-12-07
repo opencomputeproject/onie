@@ -195,7 +195,7 @@ endif
 
 ifeq ($(REQUIRE_CXX_LIBS),yes)
   SYSROOT_LIBS += libstdc++.so libstdc++.so.6
-  ifeq ($(GCC_VERSION),14.3.0)
+  ifeq ($(GCC_VERSION),14.4.0)
     SYSROOT_LIBS += libstdc++.so.6.0.33
   else
     $(error C++ support: Unsupported GCC version: $(GCC_VERSION))
