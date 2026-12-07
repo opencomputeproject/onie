@@ -10,7 +10,7 @@
 # This is a makefile fragment that defines the build of mokutil
 #
 
-MOKUTIL_VERSION			= 0.7.2
+MOKUTIL_VERSION			= 0.7.3
 MOKUTIL_TARBALL			= $(MOKUTIL_VERSION).tar.gz
 MOKUTIL_TARBALL_URLS		+= $(ONIE_MIRROR) https://github.com/lcp/mokutil/archive
 MOKUTIL_BUILD_DIR		= $(USER_BUILDDIR)/mokutil
