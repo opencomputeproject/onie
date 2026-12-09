@@ -1,0 +1,29 @@
+wget: pass -verify_ip the address without the port
+
+Copyright (C) 2026 Brad House <bhouse@nexthop.ai>
+
+SPDX-License-Identifier:     GPL-2.0
+
+With FEATURE_WGET_OPENSSL, wget runs "openssl s_client" and, for a URL
+whose host is an IP literal, asks it to check the certificate against
+that address with "-verify_ip".  It passes "host:port" (for example
+"10.1.1.1:443"), which is not an IP address, so s_client rejects the
+argument and exits before it connects.  wget then reports only "error
+getting response": every verified https:// fetch from an IP address
+fails, whatever the certificate.
+
+Pass the bare address, which wget already has for the SNI check.
+
+--- a/networking/wget.c
++++ b/networking/wget.c
+@@ -734,8 +734,9 @@
+ 				*argp++ = (char*)"-verify_hostname"; //[10]
+ 				*argp++ = (char*)servername;         //[11]
+ 			} else {
++				/* -verify_ip takes the bare address, no port */
+ 				*argp++ = (char*)"-verify_ip"; //[10]
+-				*argp++ = (char*)host;         //[11]
++				*argp++ = (char*)servername;   //[11]
+ 			}
+ 		}
+ 		//[12] (or earlier) is NULL terminator
