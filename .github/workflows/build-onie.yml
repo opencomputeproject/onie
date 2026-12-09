@@ -487,8 +487,8 @@ jobs:
     needs: boot-test
     runs-on: ubuntu-latest
     # Three boot stages at up to 600s each, plus the embed and install work in
-    # between.
-    timeout-minutes: 60
+    # between, then the https cases (about a minute each).
+    timeout-minutes: 75
     steps:
       - name: Checkout
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
@@ -514,12 +514,24 @@ jobs:
               build/images/kvm_x86_64-r0.vmlinuz \
               build/images/kvm_x86_64-r0.initrd \
               build/images/demo-installer-x86_64-kvm_x86_64-r0.bin 600
+      # kvm_x86_64 is an HTTPS_ENABLE build: check that https:// installer
+      # URLs are certificate-verified (trusted CA installs; unknown CA,
+      # wrong clock and wrong host name are refused; onie-nos-install -k
+      # overrides).  See emulation/ci-https-install-test.sh.
+      - name: Verified https:// installer downloads
+        run: |
+          SERIAL_PREFIX="$PWD/onie-https" \
+            emulation/ci-https-install-test.sh \
+              build/images/kvm_x86_64-r0.vmlinuz \
+              build/images/kvm_x86_64-r0.initrd 240
       - name: Upload install serial logs
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: onie-install-serial-log
-          path: onie-install-*.log
+          path: |
+            onie-install-*.log
+            onie-https-*.log
           retention-days: 7
 
   # Run ONIE's own OCE (ONIE Compliance Environment, contrib/oce) compliance
