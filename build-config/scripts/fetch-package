@@ -34,6 +34,11 @@ EOF
 
 DOWNLOAD_CACHE_DIR="/var/cache/onie/download"
 
+# Each URL is tried this many times when wget fails, pausing
+# FETCH_RETRY_DELAY seconds in between.
+FETCH_ATTEMPTS=2
+FETCH_RETRY_DELAY=${ONIE_FETCH_RETRY_DELAY:-5}
+
 OUTDIR=$1
 SHA1DIR=$2
 FILE=$3
@@ -88,16 +93,35 @@ else
 		while [ $# -ge 1 ] ; do
 			URL="$1/$FILE"
 			echo "  Downloading $FILE from: $URL"
-			wget --no-verbose --no-check-certificate --timeout=60 --tries=3 \
-				-O "${OUTDIR}/${FILE}" $URL
-			# A server can answer with an error page instead of the
-			# file, so only stop once the SHA1 matches.
-			if [ $? -eq 0 ] && verify_sha1 ; then
-				download=yes
-				break
-			else
+			attempt=1
+			while : ; do
+				wget_log=$(wget --no-verbose --no-check-certificate --timeout=60 --tries=3 \
+					-O "${OUTDIR}/${FILE}" $URL 2>&1)
+				rc=$?
+				[ -n "$wget_log" ] && echo "$wget_log"
+				# A server can answer with an error page instead of the
+				# file, so only stop once the SHA1 matches.
+				if [ $rc -eq 0 ] && verify_sha1 ; then
+					download=yes
+					break
+				fi
 				rm -f "${OUTDIR}/${FILE}"
-			fi
+				# Retry the same URL once if wget failed, e.g. on a
+				# transient server error such as an expired signed
+				# redirect.  Do not retry when the file is not on this
+				# server (404/410) or when the download completed but
+				# the SHA1 did not match: a second request would get
+				# the same answer, so move on to the next URL.
+				if [ $rc -eq 0 ] || [ $attempt -ge $FETCH_ATTEMPTS ] ||
+				   echo "$wget_log" | grep -qE 'ERROR (404|410):' ; then
+					echo "  Failed       $FILE from: $URL"
+					break
+				fi
+				attempt=$((attempt + 1))
+				echo "  Retrying     $FILE from: $URL in ${FETCH_RETRY_DELAY}s (wget exit $rc)"
+				sleep $FETCH_RETRY_DELAY
+			done
+			[ "$download" = "yes" ] && break
 			shift
 		done
 	fi
