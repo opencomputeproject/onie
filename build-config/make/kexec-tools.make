@@ -62,9 +62,6 @@ $(KEXEC_PATCH_STAMP): $(KEXEC_SOURCE_STAMP)
 	$(Q) $(SCRIPTDIR)/apply-patch-series $(KEXEC_SRCPATCHDIR)/series $(KEXEC_DIR)
 	$(Q) touch $@
 
-# For PowerPC add booke support
-powerpc_KEXEC_CONFIG_OPTS = --with-booke
-
 kexec-tools-configure: $(KEXEC_CONFIGURE_STAMP)
 $(KEXEC_CONFIGURE_STAMP): $(ZLIB_BUILD_STAMP) \
 				$(KEXEC_PATCH_STAMP) | $(DEV_SYSROOT_INIT_STAMP)
