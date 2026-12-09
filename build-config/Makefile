@@ -476,6 +476,9 @@ endif
 ifeq ($(OPENSSL_ENABLE),yes)
   include make/openssl.make
 endif
+ifeq ($(HTTPS_ENABLE),yes)
+  include make/ca-bundle.make
+endif
 ifeq ($(MOKUTIL_ENABLE),yes)
   include make/mokutil.make
 endif
