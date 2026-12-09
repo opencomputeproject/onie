@@ -265,6 +265,17 @@ jobs:
               MACHINE=kvm_x86_64 \
               xtools'
 
+      # A failed toolchain build keeps crosstool-NG's own log (which URL each
+      # tarball came from, digest errors); the job log has only its summary.
+      - name: Upload crosstool-NG build log
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: crosstool-ng-build-log-kvm_x86_64
+          path: build/x-tools/*/build/build.log
+          if-no-files-found: ignore
+          retention-days: 7
+
       # kvm_x86_64 builds one busybox configuration, with no machine busybox
       # patches and no i2c EEPROM symbols visible, so a busybox update or a
       # base-config change that breaks another platform would pass the build
@@ -584,3 +595,253 @@ jobs:
           name: onie-oce-serial-log
           path: onie-oce-*.log
           retention-days: 7
+
+  # qemu_armv8a on the default GCC 14 toolchain: the armv8a crosstool-NG
+  # config (glibc) and the arm64 image are otherwise built nowhere in CI.
+  # The steps mirror the kvm_x86_64 build, without secure boot or the SBOM
+  # scan.
+  build-armv8a:
+    name: Build qemu_armv8a
+    needs: gate
+    if: needs.gate.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - name: Checkout
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - name: Free up runner disk space
+        run: |
+          sudo rm -rf /usr/local/lib/android /opt/hostedtoolcache /usr/share/dotnet \
+                      /usr/local/.ghcup /usr/share/swift /usr/local/share/powershell \
+                      /usr/local/lib/node_modules || true
+          df -h /
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@d7f5e7f509e45cec5c76c4d5afdd7de93d0b3df5 # v4.1.0
+      - name: Determine host UID/GID
+        id: ids
+        run: |
+          echo "uid=$(id -u)" >> "$GITHUB_OUTPUT"
+          echo "gid=$(id -g)" >> "$GITHUB_OUTPUT"
+      - name: Build the ONIE build-environment image
+        uses: docker/build-push-action@f9f3042f7e2789586610d6e8b85c8f03e5195baf # v7.2.0
+        with:
+          context: .github/onie-build
+          tags: onie-build-env:latest
+          build-args: |
+            UID=${{ steps.ids.outputs.uid }}
+            GID=${{ steps.ids.outputs.gid }}
+          load: true
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      # Same scheme as the kvm_x86_64 toolchain cache above.
+      - name: Restore cross-toolchain cache
+        id: xtools-cache
+        uses: actions/cache/restore@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
+        with:
+          path: |
+            build/stamp-project
+            build/download
+            build/crosstool-ng/stamp
+            build/x-tools/*/stamp
+            build/x-tools/*/install
+            build/x-tools/*/build/.config
+          key: >-
+            onie-xtools-qemu_armv8a-${{ hashFiles(
+            'build-config/make/xtools.make',
+            'build-config/make/crosstool-ng.make',
+            'build-config/make/compiler.make',
+            'build-config/make/kernel-download.make',
+            'build-config/arch/armv8a.make',
+            'machine/qemu_armv8a/machine.make',
+            'build-config/conf/crosstool/**',
+            'patches/crosstool-NG/**',
+            '.github/onie-build/Dockerfile') }}
+      - name: Mark restored toolchain up to date
+        if: steps.xtools-cache.outputs.cache-hit == 'true'
+        run: |
+          mkdir -p build build/images build/download
+          ts="$(date +%Y%m%d%H%M.%S)"
+          find build/stamp-project build/download \
+               build/crosstool-ng/stamp \
+               build/x-tools/*/stamp \
+               build/x-tools/*/build/.config \
+               -type f -exec touch -t "$ts" {} +
+      - name: Build cross toolchain
+        run: |
+          docker run --rm -v "${PWD}:/onie" onie-build-env \
+            bash -lc 'cd build-config && make -j"$(nproc)" MACHINE=qemu_armv8a xtools'
+      # A failed toolchain build keeps crosstool-NG's own log (which URL each
+      # tarball came from, digest errors); the job log has only its summary.
+      - name: Upload crosstool-NG build log
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: crosstool-ng-build-log-qemu_armv8a
+          path: build/x-tools/*/build/build.log
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Save cross-toolchain cache
+        if: steps.xtools-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
+        with:
+          path: |
+            build/stamp-project
+            build/download
+            build/crosstool-ng/stamp
+            build/x-tools/*/stamp
+            build/x-tools/*/install
+            build/x-tools/*/build/.config
+          key: ${{ steps.xtools-cache.outputs.cache-primary-key }}
+      - name: Build ONIE
+        run: |
+          docker run --rm -v "${PWD}:/onie" onie-build-env \
+            bash -lc 'cd build-config && make -j"$(nproc)" MACHINE=qemu_armv8a all'
+      - name: Upload qemu_armv8a recovery image
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: onie-qemu-armv8a-recovery-iso
+          path: build/images/onie-recovery-arm64-qemu_armv8a-r0.iso
+          if-no-files-found: error
+          retention-days: 7
+
+  # Boot the qemu_armv8a recovery ISO under qemu-system-aarch64 + AAVMF and
+  # assert ONIE reaches its userspace.  See emulation/ci-boot-test-armv8a.sh.
+  boot-test-armv8a:
+    name: Boot test qemu_armv8a
+    needs: build-armv8a
+    runs-on: ubuntu-latest
+    # TCG emulation (no KVM for aarch64 here): one boot of up to 900 s.
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - name: Install QEMU + AAVMF
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends qemu-system-arm qemu-efi-aarch64 ipxe-qemu
+      - name: Download qemu_armv8a recovery image
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: onie-qemu-armv8a-recovery-iso
+          path: build/images
+      - name: Boot ONIE and assert it reaches the OS
+        run: |
+          SERIAL_LOG="$PWD/onie-boot-serial-armv8a.log" \
+            emulation/ci-boot-test-armv8a.sh \
+              build/images/onie-recovery-arm64-qemu_armv8a-r0.iso 900
+      - name: Upload serial log
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: onie-boot-serial-log-armv8a
+          path: onie-boot-serial-armv8a*.log
+          retention-days: 7
+
+  # kvm_x86_64 on the legacy GCC 8.3.0 toolchain (crosstool-NG 1.24.0) in
+  # the Debian 11 image, the combination machines that pin GCC 8.3.0 build
+  # with (README.toolchain.md).  Linux 5.4.86 is pinned as those machines
+  # pin it: Linux 6.x does not build in the Debian 11 image.  Build only;
+  # the boot tests cover the default toolchain.
+  build-legacy:
+    name: Build kvm_x86_64 (legacy GCC 8.3.0)
+    needs: gate
+    if: needs.gate.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      LEGACY_MAKE_ARGS: MACHINE=kvm_x86_64 GCC_VERSION=8.3.0 LINUX_VERSION=5.4 LINUX_MINOR_VERSION=86
+    steps:
+      - name: Checkout
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - name: Free up runner disk space
+        run: |
+          sudo rm -rf /usr/local/lib/android /opt/hostedtoolcache /usr/share/dotnet \
+                      /usr/local/.ghcup /usr/share/swift /usr/local/share/powershell \
+                      /usr/local/lib/node_modules || true
+          df -h /
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@d7f5e7f509e45cec5c76c4d5afdd7de93d0b3df5 # v4.1.0
+      - name: Determine host UID/GID
+        id: ids
+        run: |
+          echo "uid=$(id -u)" >> "$GITHUB_OUTPUT"
+          echo "gid=$(id -g)" >> "$GITHUB_OUTPUT"
+      - name: Build the Debian 11 build-environment image
+        uses: docker/build-push-action@f9f3042f7e2789586610d6e8b85c8f03e5195baf # v7.2.0
+        with:
+          context: .github/onie-build
+          # Its own tag, so it never replaces the Debian 13 onie-build-env.
+          tags: onie-build-env-debian11:latest
+          build-args: |
+            DEBIAN=11
+            UID=${{ steps.ids.outputs.uid }}
+            GID=${{ steps.ids.outputs.gid }}
+          load: true
+          # Its own cache scope, so the two images do not evict each other.
+          cache-from: type=gha,scope=onie-build-env-debian11
+          cache-to: type=gha,mode=max,scope=onie-build-env-debian11
+      - name: Restore cross-toolchain cache
+        id: xtools-cache
+        uses: actions/cache/restore@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
+        with:
+          path: |
+            build/stamp-project
+            build/download
+            build/crosstool-ng/stamp-1.24.0
+            build/x-tools/*/stamp
+            build/x-tools/*/install
+            build/x-tools/*/build/.config
+          key: >-
+            onie-xtools-kvm_x86_64-legacy-${{ hashFiles(
+            'build-config/make/xtools.make',
+            'build-config/make/crosstool-ng.make',
+            'build-config/make/compiler.make',
+            'build-config/arch/x86_64.make',
+            'machine/kvm_x86_64/machine.make',
+            'build-config/conf/crosstool/gcc-8.3.0/**',
+            'build-config/conf/uclibc/1.0.38/**',
+            'patches/crosstool-NG/**',
+            '.github/onie-build/Dockerfile') }}
+      - name: Mark restored toolchain up to date
+        if: steps.xtools-cache.outputs.cache-hit == 'true'
+        run: |
+          mkdir -p build build/images build/download
+          ts="$(date +%Y%m%d%H%M.%S)"
+          find build/stamp-project build/download \
+               build/crosstool-ng/stamp-1.24.0 \
+               build/x-tools/*/stamp \
+               build/x-tools/*/build/.config \
+               -type f -exec touch -t "$ts" {} +
+      - name: Build cross toolchain
+        run: |
+          docker run --rm -e LEGACY_MAKE_ARGS -v "${PWD}:/onie" onie-build-env-debian11 \
+            bash -lc 'cd build-config && make -j"$(nproc)" $LEGACY_MAKE_ARGS xtools'
+      # A failed toolchain build keeps crosstool-NG's own log (which URL each
+      # tarball came from, digest errors); the job log has only its summary.
+      - name: Upload crosstool-NG build log
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: crosstool-ng-build-log-kvm_x86_64-legacy
+          path: build/x-tools/*/build/build.log
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Save cross-toolchain cache
+        if: steps.xtools-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
+        with:
+          path: |
+            build/stamp-project
+            build/download
+            build/crosstool-ng/stamp-1.24.0
+            build/x-tools/*/stamp
+            build/x-tools/*/install
+            build/x-tools/*/build/.config
+          key: ${{ steps.xtools-cache.outputs.cache-primary-key }}
+      - name: Build ONIE
+        run: |
+          docker run --rm -e LEGACY_MAKE_ARGS -v "${PWD}:/onie" onie-build-env-debian11 \
+            bash -lc 'cd build-config && \
+              make $LEGACY_MAKE_ARGS signing-keys-generate && \
+              make $LEGACY_MAKE_ARGS shim-self-sign && \
+              make -j"$(nproc)" $LEGACY_MAKE_ARGS all recovery-iso'
