@@ -62,13 +62,15 @@ index 0000000..0cfd439
 +clean: clean-sys_eeproms
 diff --git a/sys_eeprom/onie_tlvinfo.c b/sys_eeprom/onie_tlvinfo.c
 new file mode 100644
-index 0000000..cf88f70
+index 0000000..66aaafc
 --- /dev/null
 +++ b/sys_eeprom/onie_tlvinfo.c
-@@ -0,0 +1,798 @@
+@@ -0,0 +1,800 @@
++#include <ctype.h>
 +#include <stdio.h>
 +#include <stdlib.h>
 +#include <string.h>
++#include <zlib.h>
 +#include "24cXX.h"
 +#include "onie_tlvinfo.h"
 +
@@ -866,10 +868,10 @@ index 0000000..cf88f70
 +}
 diff --git a/sys_eeprom/onie_tlvinfo.h b/sys_eeprom/onie_tlvinfo.h
 new file mode 100644
-index 0000000..5714f37
+index 0000000..a4e8e77
 --- /dev/null
 +++ b/sys_eeprom/onie_tlvinfo.h
-@@ -0,0 +1,172 @@
+@@ -0,0 +1,176 @@
 +/*
 + *  The Definition of the TlvInfo EEPROM format can be found at onie.org or
 + *  github.com/onie
@@ -1042,12 +1044,17 @@ index 0000000..5714f37
 +bool tlvinfo_add_tlv(u_int8_t * eeprom, int tcode, char * strval);
 +bool tlvinfo_decode_tlv(u_int8_t *eeprom, u_int8_t tcode, char* value);
 +void show_tlv_code_list(void);
++
++// Access functions to the sys_eeprom device (onie_tlvinfo.c)
++int read_sys_eeprom(void *eeprom_data, int offset, int len);
++int write_sys_eeprom(void *eeprom_data, int len);
 diff --git a/sys_eeprom/sys_eeprom.c b/sys_eeprom/sys_eeprom.c
 new file mode 100644
-index 0000000..a77837f
+index 0000000..3863c27
 --- /dev/null
 +++ b/sys_eeprom/sys_eeprom.c
-@@ -0,0 +1,169 @@
+@@ -0,0 +1,170 @@
++#define _GNU_SOURCE	/* getsubopt() */
 +#include <stdio.h>
 +#include <stdlib.h>
 +#include <string.h>
@@ -1058,7 +1065,7 @@ index 0000000..a77837f
 +/*
 + *  This macro defines the sys_eeprom command line command.
 + */
-+cmd_usage()
++static void cmd_usage(void)
 +{
 +    static const char *usage =
 +	"Display and program the system EEPROM data block.\n"
