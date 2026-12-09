@@ -114,7 +114,7 @@ endif
 # Upstream locations for the crosstool-NG components, tried in order
 # after $(CROSSTOOL_ONIE_MIRROR) so a toolchain can still be built when
 # the ONIE mirror is unavailable.  Every tarball is still verified
-# against its SHA1 in $(UPSTREAMDIR).  mirrors.kernel.org comes first, as
+# against its SHA512 in $(UPSTREAMDIR).  mirrors.kernel.org comes first, as
 # in the crosstool-NG defconfigs: ftp.gnu.org has had outages where its
 # connections time out.
 CT_NG_GNU_MIRRORS = http://mirrors.kernel.org/gnu http://ftp.gnu.org/gnu
