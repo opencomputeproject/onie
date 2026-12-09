@@ -363,6 +363,13 @@ ifeq ($(SECURE_BOOT_ENABLE),yes)
   KEYUTILS_ENABLE = yes
 endif
 
+# glibc 2.39 and later ship no libcrypt; build libxcrypt for crypt().
+ifeq ($(XTOOLS_LIBC),glibc)
+  ifeq ($(shell printf '%s\n' 2.39 "$(XTOOLS_LIBC_VERSION)" | sort -V | head -n1),2.39)
+    LIBXCRYPT_ENABLE = yes
+  endif
+endif
+
 include make/kernel-download.make
 ifeq ($(XTOOLS_ENABLE),yes)
   include make/crosstool-ng.make
@@ -377,6 +384,9 @@ ifeq ($(UBOOT_ENABLE),yes)
   include make/u-boot.make
 endif
 include make/compiler.make
+ifeq ($(LIBXCRYPT_ENABLE),yes)
+  include make/libxcrypt.make
+endif
 include make/busybox.make
 include make/zlib.make
 include make/lzo.make
