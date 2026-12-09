@@ -70,6 +70,10 @@ SECURE_BOOT_ENABLE = yes
 #  Activates - ONIE password
 SECURE_BOOT_EXT = yes
 
+# Certificate-verified https:// installer downloads (README.https).
+# Secure Boot already ships openssl, so this adds the CA bundle and ntpd.
+HTTPS_ENABLE = yes
+
 # Enable GRUB verification of files and passwords
 # Requires secure boot
 SECURE_GRUB = yes
