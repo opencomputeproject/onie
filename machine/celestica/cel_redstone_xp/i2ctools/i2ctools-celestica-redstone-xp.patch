@@ -2364,13 +2364,13 @@ index 0000000..6b389a5
 +#endif
 +
 diff --git a/sys_eeprom/onie_tlvinfo.c b/sys_eeprom/onie_tlvinfo.c
-index cf88f70..1781554 100644
+index 66aaafc..fa18171 100644
 --- a/sys_eeprom/onie_tlvinfo.c
 +++ b/sys_eeprom/onie_tlvinfo.c
-@@ -1,9 +1,11 @@
- #include <stdio.h>
+@@ -3,9 +3,11 @@
  #include <stdlib.h>
  #include <string.h>
+ #include <zlib.h>
 -#include "24cXX.h"
  #include "onie_tlvinfo.h"
 -
@@ -2381,7 +2381,7 @@ index cf88f70..1781554 100644
  /* Set to 1 if we've read EEPROM into memory */
  static int has_been_read = 0;
  /* Set to 1 if the EEPROM contents were valid when read from hardware */
-@@ -410,6 +412,7 @@ static void update_crc(u_int8_t *eeprom)
+@@ -412,6 +414,7 @@ static void update_crc(u_int8_t *eeprom)
   */
  void show_eeprom(u_int8_t *eeprom)
  {
@@ -2389,7 +2389,7 @@ index cf88f70..1781554 100644
      int tlv_end;
      int curr_tlv;
      tlvinfo_header_t * eeprom_hdr = (tlvinfo_header_t *) eeprom;
-@@ -441,7 +444,7 @@ void show_eeprom(u_int8_t *eeprom)
+@@ -443,7 +446,7 @@ void show_eeprom(u_int8_t *eeprom)
      printf("Checksum is %s.\n", is_checksum_valid(eeprom) ? "valid" :
  	   "invalid");
  
@@ -2398,7 +2398,7 @@ index cf88f70..1781554 100644
      printf("EEPROM dump: (0x%x bytes)", SYS_EEPROM_SIZE);
      for (i = 0; i < SYS_EEPROM_SIZE; i++) {
  	if ((i % 16) == 0)
-@@ -464,10 +467,13 @@ int read_eeprom(u_int8_t *eeprom)
+@@ -466,10 +469,13 @@ int read_eeprom(u_int8_t *eeprom)
      tlvinfo_header_t *eeprom_hdr = (tlvinfo_header_t *) eeprom;
      tlvinfo_tlv_t *eeprom_tlv = (tlvinfo_tlv_t *)&eeprom[
  	sizeof(tlvinfo_header_t)];
@@ -2414,7 +2414,7 @@ index cf88f70..1781554 100644
      /* Read the header */
      ret = read_sys_eeprom((void *)eeprom_hdr, 0, sizeof(tlvinfo_header_t));
      /* If the header was successfully read, read the TLVs */
-@@ -492,7 +498,7 @@ int read_eeprom(u_int8_t *eeprom)
+@@ -494,7 +500,7 @@ int read_eeprom(u_int8_t *eeprom)
      }
      has_been_read = 1;
  
@@ -2423,7 +2423,7 @@ index cf88f70..1781554 100644
      show_eeprom(eeprom);
  #endif
      return ret;
-@@ -719,6 +725,41 @@ bool tlvinfo_add_tlv(u_int8_t * eeprom, int tcode, char * strval)
+@@ -721,6 +727,41 @@ bool tlvinfo_add_tlv(u_int8_t * eeprom, int tcode, char * strval)
  
      return(TRUE);
  }
@@ -2465,7 +2465,7 @@ index cf88f70..1781554 100644
  
  /*
   * read_sys_eeprom - read the hwinfo from i2c EEPROM
-@@ -726,22 +767,27 @@ bool tlvinfo_add_tlv(u_int8_t * eeprom, int tcode, char * strval)
+@@ -728,22 +769,27 @@ bool tlvinfo_add_tlv(u_int8_t * eeprom, int tcode, char * strval)
  int read_sys_eeprom(void *eeprom_data, int offset, int len)
  {
      int ret = 0;
@@ -2499,7 +2499,7 @@ index cf88f70..1781554 100644
      return ret;
  }
  
-@@ -751,22 +797,27 @@ int read_sys_eeprom(void *eeprom_data, int offset, int len)
+@@ -753,22 +799,27 @@ int read_sys_eeprom(void *eeprom_data, int offset, int len)
  int write_sys_eeprom(void *eeprom_data, int len)
  {
      int ret = 0;
@@ -2538,10 +2538,10 @@ index cf88f70..1781554 100644
      return ret;
  }
 diff --git a/sys_eeprom/sys_eeprom.c b/sys_eeprom/sys_eeprom.c
-index a77837f..26baafc 100644
+index 3863c27..0ceb70c 100644
 --- a/sys_eeprom/sys_eeprom.c
 +++ b/sys_eeprom/sys_eeprom.c
-@@ -4,6 +4,25 @@
+@@ -5,6 +5,25 @@
  #include <getopt.h>
  #include "onie_tlvinfo.h"
  
@@ -2567,7 +2567,7 @@ index a77837f..26baafc 100644
  static u_int8_t eeprom[SYS_EEPROM_SIZE];
  /*
   *  This macro defines the sys_eeprom command line command.
-@@ -20,6 +39,8 @@ cmd_usage()
+@@ -21,6 +40,8 @@ static void cmd_usage(void)
  	"      List the understood TLV codes and names.\n"
  	"   -e --erase\n"
  	"      Reset the EEPROM data.\n"
@@ -2576,7 +2576,7 @@ index a77837f..26baafc 100644
  	"   -g --get <code>\n"
  	"      Look up a TLV by code and write the value to stdout.\n"
  	"   -s --set <code>=<value>,<code>=<value>...\n"
-@@ -46,11 +67,12 @@ int main(int argc, char * const argv[])
+@@ -47,11 +68,12 @@ int main(int argc, char * const argv[])
  	sizeof(tlv_code_list[0]);
  
      char *tokens[tlv_code_count + 1];
@@ -2590,7 +2590,7 @@ index a77837f..26baafc 100644
  	{"set",     required_argument,    0,    's'},
  	{"get",     required_argument,    0,    'g'},
  	{0,         0,                    0,      0},
-@@ -87,6 +109,31 @@ int main(int argc, char * const argv[])
+@@ -88,6 +110,31 @@ int main(int argc, char * const argv[])
  	    update = 1;
  	    break;
  
