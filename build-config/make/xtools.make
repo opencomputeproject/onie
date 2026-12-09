@@ -96,7 +96,7 @@ else ifeq ($(GCC_VERSION),14.4.0)
 # the next URL.  crosstool-NG then takes these from CT_LOCAL_TARBALLS_DIR
 # (DOWNLOADDIR) and does not download them.  Keep the versions in step with
 # the CT_GMP_V_* / CT_MPFR_V_* / CT_MPC_V_* / CT_ISL_V_* choices in the
-# defconfigs; the .sha1 pins match crosstool-NG's own chksum files.
+# defconfigs; the .sha512 pins match crosstool-NG's own chksum files.
 CT_NG_COMPONENTS +=	\
 	gmp-6.3.0.tar.xz		\
 	isl-0.27.tar.xz			\
