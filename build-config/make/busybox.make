@@ -121,7 +121,7 @@ BUSYBOX_NEW_FILES = $(shell test -d $(BUSYBOX_DIR) && test -f $(BUSYBOX_BUILD_ST
 endif
 
 busybox-build: $(BUSYBOX_BUILD_STAMP)
-$(BUSYBOX_BUILD_STAMP): $(BUSYBOX_DIR)/.config $(BUSYBOX_NEW_FILES) | $(DEV_SYSROOT_INIT_STAMP)
+$(BUSYBOX_BUILD_STAMP): $(BUSYBOX_DIR)/.config $(BUSYBOX_NEW_FILES) $(LIBXCRYPT_BUILD_STAMP) | $(DEV_SYSROOT_INIT_STAMP)
 	$(Q) rm -f $@ && eval $(PROFILE_STAMP)
 	$(Q) echo "====  Building busybox-$(BUSYBOX_VERSION) ===="
 	$(Q) PATH='$(CROSSBIN):$(PATH)'				\
