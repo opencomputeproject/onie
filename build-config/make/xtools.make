@@ -77,10 +77,23 @@ CT_NG_COMPONENTS +=	\
 	strace-4.26.tar.xz      \
 	zlib-1.2.11.tar.xz      
 else ifeq ($(GCC_VERSION),14.4.0)
-# crosstool-NG 1.29.0 fetches the GCC 14.4.0 toolchain component set itself
-# (the generated crosstool config enables downloads) using its own pinned
-# per-component checksums, so no component tarballs are pre-fetched here.
-# The defconfig points it at mirrors.kernel.org/gnu before the GNU hosts.
+# crosstool-NG 1.29.0 fetches the rest of the GCC 14.4.0 toolchain component
+# set itself, using its own pinned per-component checksums; the defconfig
+# points it at mirrors.kernel.org/gnu before the GNU hosts.
+#
+# The GCC companion libraries are fetched here instead.  crosstool-NG stops
+# the build at the first download whose digest does not match, without
+# trying its other mirrors, so a single mirror that serves a bad copy fails
+# the toolchain build.  fetch-package checks every download and moves on to
+# the next URL.  crosstool-NG then takes these from CT_LOCAL_TARBALLS_DIR
+# (DOWNLOADDIR) and does not download them.  Keep the versions in step with
+# the CT_GMP_V_* / CT_MPFR_V_* / CT_MPC_V_* / CT_ISL_V_* choices in the
+# defconfigs; the .sha1 pins match crosstool-NG's own chksum files.
+CT_NG_COMPONENTS +=	\
+	gmp-6.3.0.tar.xz		\
+	isl-0.27.tar.xz			\
+	mpc-1.3.1.tar.gz		\
+	mpfr-4.2.2.tar.xz
 else
   $(error CT_NG_COMPONENTS download: Unsupported GCC version: $(GCC_VERSION))
 endif
@@ -93,8 +106,10 @@ endif
 # Upstream locations for the crosstool-NG components, tried in order
 # after $(CROSSTOOL_ONIE_MIRROR) so a toolchain can still be built when
 # the ONIE mirror is unavailable.  Every tarball is still verified
-# against its SHA1 in $(UPSTREAMDIR).
-CT_NG_GNU_MIRRORS = http://ftp.gnu.org/gnu http://mirrors.kernel.org/gnu
+# against its SHA1 in $(UPSTREAMDIR).  mirrors.kernel.org comes first, as
+# in the crosstool-NG defconfigs: ftp.gnu.org has had outages where its
+# connections time out.
+CT_NG_GNU_MIRRORS = http://mirrors.kernel.org/gnu http://ftp.gnu.org/gnu
 
 # Packages found at $(CT_NG_GNU_MIRRORS)/<package>
 CT_NG_GNU_PKGS = autoconf automake binutils gdb gettext glibc gmp libiconv \
