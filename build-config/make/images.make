@@ -179,6 +179,21 @@ else ifeq ($(XTOOLS_LIBC),uClibc)
 		  librt.so.0 librt-$(XTOOLS_LIBC_VERSION).so
   endif
 else ifeq ($(XTOOLS_LIBC),glibc)
+  # glibc 2.34 folded libdl, libpthread, librt and libutil into libc and
+  # stopped installing the versioned lib*-<version>.so files; only the
+  # sonames remain.  glibc 2.39 dropped libcrypt (libxcrypt.make installs
+  # libcrypt.so.2 instead).
+  ifeq ($(shell printf '%s\n' 2.34 "$(XTOOLS_LIBC_VERSION)" | sort -V | head -n1),2.34)
+SYSROOT_LIBS	= libm.so.6 libgcc_s.so.1 libgcc_s.so libc.so.6 \
+		  libutil.so.1 libdl.so.2 libpthread.so.0 librt.so.1 \
+		  libnss_dns.so.2 libresolv.so.2 libnss_files.so.2
+    ifneq ($(LIBXCRYPT_ENABLE),yes)
+      SYSROOT_LIBS += libcrypt.so.1
+    endif
+    ifeq ($(ARCH),x86_64)
+      SYSROOT_LIBS += ld-linux-x86-64.so.2
+    endif
+  else
 SYSROOT_LIBS	= ld-$(XTOOLS_LIBC_VERSION).so \
 		  libm.so.6 libm-$(XTOOLS_LIBC_VERSION).so \
 		  libgcc_s.so.1 libgcc_s.so \
@@ -191,6 +206,7 @@ SYSROOT_LIBS	= ld-$(XTOOLS_LIBC_VERSION).so \
 		  libnss_dns.so.2 libnss_dns-$(XTOOLS_LIBC_VERSION).so \
 		  libresolv.so.2 libresolv-$(XTOOLS_LIBC_VERSION).so  \
 		  libnss_files.so.2 libnss_files-$(XTOOLS_LIBC_VERSION).so
+  endif
   ifeq ($(ARCH),arm64)
     SYSROOT_LIBS	+= ld-linux-aarch64.so.1
   endif
