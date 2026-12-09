@@ -109,6 +109,22 @@ ifeq ($(I2CTOOLS_ENABLE),yes)
 		-e '/\bCONFIG_I2CDETECT\b/cCONFIG_I2CDETECT=y' $@
 endif
 	$(Q) $(SCRIPTDIR)/apply-config-patch $@ $(MACHINE_BUSYBOX_CONFIG_FILE)
+ifeq ($(HTTPS_ENABLE),yes)
+# Applied after the machine config so that no config can undo it.
+# FEATURE_WGET_HTTPS (busybox's own TLS) must stay off: it never checks
+# certificates, and wget silently falls back to it whenever it cannot
+# run openssl.
+	$(Q) sed -i \
+		-e '/\bCONFIG_FEATURE_WGET_OPENSSL\b/cCONFIG_FEATURE_WGET_OPENSSL=y' \
+		-e '/\bCONFIG_FEATURE_WGET_HTTPS\b/c\# CONFIG_FEATURE_WGET_HTTPS is not set' \
+		-e '/\bCONFIG_TLS\b/c\# CONFIG_TLS is not set' \
+		-e '/\bCONFIG_SSL_CLIENT\b/c\# CONFIG_SSL_CLIENT is not set' \
+		-e '/\bCONFIG_SSL_SERVER\b/c\# CONFIG_SSL_SERVER is not set' \
+		-e '/\bCONFIG_NTPD\b/cCONFIG_NTPD=y' $@
+	$(Q) for o in FEATURE_WGET_OPENSSL NTPD ; do \
+		grep -qx "CONFIG_$$o=y" $@ || { echo "ERROR: busybox CONFIG_$$o is not set" ; exit 1 ; } ; \
+	     done
+endif
 
 busybox-config: $(BUSYBOX_DIR)/.config
 	PATH='$(CROSSBIN):$(PATH)' \

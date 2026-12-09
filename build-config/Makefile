@@ -244,6 +244,8 @@ endif
 SKIP_ETHMGMT_MACS ?= no
 
 ONIE_BUILD_DATE := $(shell LC_ALL=C date -Imin)
+# The same time in seconds since the epoch (expanded only where used).
+ONIE_BUILD_EPOCH = $(shell date -d '$(ONIE_BUILD_DATE)' +%s)
 
 TREE_STAMP  = $(STAMPDIR)/tree
 tree-stamp: $(TREE_STAMP)
@@ -368,6 +370,27 @@ ifeq ($(XTOOLS_LIBC),glibc)
   ifeq ($(shell printf '%s\n' 2.39 "$(XTOOLS_LIBC_VERSION)" | sort -V | head -n1),2.39)
     LIBXCRYPT_ENABLE = yes
   endif
+endif
+
+# Certificate-verified https:// installer downloads.  When yes, busybox
+# wget fetches https:// URLs through "openssl s_client", which checks the
+# server's certificate and host name against the CA bundle in
+# /usr/ssl/cert.pem, and ONIE sets the clock with NTP before the first
+# https:// fetch.  See README.https.
+HTTPS_ENABLE ?= no
+
+# NTP servers used before an https:// fetch, after any the DHCP server
+# offers (option 42).  Space separated; "host:port" is accepted.
+HTTPS_NTP_SERVERS ?= pool.ntp.org
+
+# Site CA certificates (PEM files, or directories of *.pem / *.crt files)
+# to trust in addition to the Mozilla CA bundle.  With HTTPS_CA_ONLY=yes
+# the image trusts only these, and the Mozilla bundle is left out.
+HTTPS_CA_EXTRA ?=
+HTTPS_CA_ONLY ?= no
+
+ifeq ($(HTTPS_ENABLE),yes)
+  OPENSSL_ENABLE = yes
 endif
 
 include make/kernel-download.make
