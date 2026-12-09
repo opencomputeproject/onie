@@ -960,13 +960,14 @@ index 0000000..88e0f07
 +#endif  
 diff --git a/sys_eeprom/i2c_chips.c b/sys_eeprom/i2c_chips.c
 new file mode 100755
-index 0000000..b39228b
+index 0000000..703721e
 --- /dev/null
 +++ b/sys_eeprom/i2c_chips.c
-@@ -0,0 +1,667 @@
+@@ -0,0 +1,670 @@
 +#include <stdio.h>
 +#include <stdlib.h>
 +#include <string.h>
++#include <unistd.h>
 +
 +#include <errno.h>
 +#include <sys/io.h>
@@ -1384,11 +1385,13 @@ index 0000000..b39228b
 +int tsTempGet(int id, short *temp)
 +{
 +	unsigned short buf;
++	unsigned char val = 0;
 +	int ret;
 +	int res;
 +	if(getCpuId() == 0x0)
 +	{
-+		ret = read_cpld(ts_cpld[id], &buf);
++		ret = read_cpld(ts_cpld[id], &val);
++		buf = val;
 +		DEBUG_PRINT("word is %04x\n", buf);
 +		if(ret >= 0)
 +		{
@@ -2364,12 +2367,14 @@ index 0000000..6b389a5
 +#endif
 +
 diff --git a/sys_eeprom/onie_tlvinfo.c b/sys_eeprom/onie_tlvinfo.c
-index 66aaafc..fa18171 100644
+index 66aaafc..2ec087d 100644
 --- a/sys_eeprom/onie_tlvinfo.c
 +++ b/sys_eeprom/onie_tlvinfo.c
-@@ -3,9 +3,11 @@
+@@ -2,10 +2,13 @@
+ #include <stdio.h>
  #include <stdlib.h>
  #include <string.h>
++#include <unistd.h>
  #include <zlib.h>
 -#include "24cXX.h"
  #include "onie_tlvinfo.h"
@@ -2381,7 +2386,7 @@ index 66aaafc..fa18171 100644
  /* Set to 1 if we've read EEPROM into memory */
  static int has_been_read = 0;
  /* Set to 1 if the EEPROM contents were valid when read from hardware */
-@@ -412,6 +414,7 @@ static void update_crc(u_int8_t *eeprom)
+@@ -412,6 +415,7 @@ static void update_crc(u_int8_t *eeprom)
   */
  void show_eeprom(u_int8_t *eeprom)
  {
@@ -2389,7 +2394,7 @@ index 66aaafc..fa18171 100644
      int tlv_end;
      int curr_tlv;
      tlvinfo_header_t * eeprom_hdr = (tlvinfo_header_t *) eeprom;
-@@ -443,7 +446,7 @@ void show_eeprom(u_int8_t *eeprom)
+@@ -443,7 +447,7 @@ void show_eeprom(u_int8_t *eeprom)
      printf("Checksum is %s.\n", is_checksum_valid(eeprom) ? "valid" :
  	   "invalid");
  
@@ -2398,7 +2403,7 @@ index 66aaafc..fa18171 100644
      printf("EEPROM dump: (0x%x bytes)", SYS_EEPROM_SIZE);
      for (i = 0; i < SYS_EEPROM_SIZE; i++) {
  	if ((i % 16) == 0)
-@@ -466,10 +469,13 @@ int read_eeprom(u_int8_t *eeprom)
+@@ -466,10 +470,13 @@ int read_eeprom(u_int8_t *eeprom)
      tlvinfo_header_t *eeprom_hdr = (tlvinfo_header_t *) eeprom;
      tlvinfo_tlv_t *eeprom_tlv = (tlvinfo_tlv_t *)&eeprom[
  	sizeof(tlvinfo_header_t)];
@@ -2414,7 +2419,7 @@ index 66aaafc..fa18171 100644
      /* Read the header */
      ret = read_sys_eeprom((void *)eeprom_hdr, 0, sizeof(tlvinfo_header_t));
      /* If the header was successfully read, read the TLVs */
-@@ -494,7 +500,7 @@ int read_eeprom(u_int8_t *eeprom)
+@@ -494,7 +501,7 @@ int read_eeprom(u_int8_t *eeprom)
      }
      has_been_read = 1;
  
@@ -2423,7 +2428,7 @@ index 66aaafc..fa18171 100644
      show_eeprom(eeprom);
  #endif
      return ret;
-@@ -721,6 +727,41 @@ bool tlvinfo_add_tlv(u_int8_t * eeprom, int tcode, char * strval)
+@@ -721,6 +728,41 @@ bool tlvinfo_add_tlv(u_int8_t * eeprom, int tcode, char * strval)
  
      return(TRUE);
  }
@@ -2465,7 +2470,7 @@ index 66aaafc..fa18171 100644
  
  /*
   * read_sys_eeprom - read the hwinfo from i2c EEPROM
-@@ -728,22 +769,27 @@ bool tlvinfo_add_tlv(u_int8_t * eeprom, int tcode, char * strval)
+@@ -728,22 +770,27 @@ bool tlvinfo_add_tlv(u_int8_t * eeprom, int tcode, char * strval)
  int read_sys_eeprom(void *eeprom_data, int offset, int len)
  {
      int ret = 0;
@@ -2499,7 +2504,7 @@ index 66aaafc..fa18171 100644
      return ret;
  }
  
-@@ -753,22 +799,27 @@ int read_sys_eeprom(void *eeprom_data, int offset, int len)
+@@ -753,22 +800,27 @@ int read_sys_eeprom(void *eeprom_data, int offset, int len)
  int write_sys_eeprom(void *eeprom_data, int len)
  {
      int ret = 0;
