@@ -218,6 +218,11 @@ ifeq ($(REQUIRE_CXX_LIBS),yes)
     SYSROOT_LIBS += libstdc++.so.6.0.33
   else ifeq ($(GCC_VERSION),8.3.0)
     SYSROOT_LIBS += libstdc++.so.6.0.25
+  else ifneq ($(XTOOLS_ENABLE),yes)
+    # An external toolchain (XTOOLS_ENABLE = no) ships whatever libstdc++
+    # its GCC came with: ask its compiler for the file name.
+    SYSROOT_LIBS += $(notdir $(realpath $(shell $(CROSSBIN)/$(CROSSPREFIX)gcc \
+		-print-file-name=libstdc++.so.6 2>/dev/null)))
   else
     $(error C++ support: Unsupported GCC version: $(GCC_VERSION))
   endif
