@@ -119,6 +119,57 @@ run_installer()
     return 1
 }
 
+# Explain a failed https:// download.  wget sends openssl's messages to
+# /dev/null and reports only "error getting response", so repeat the TLS
+# handshake with the same checks wget asks for and log openssl's reason.
+https_explain_failure()
+{
+    local URL="$1"
+    local hostport host port connect name_args out reason
+
+    hostport=${URL#*://}
+    hostport=${hostport%%/*}
+    hostport=${hostport##*@}
+    case "$hostport" in
+        \[*\]:*)
+            host=${hostport%%]:*} ; host=${host#[} ; port=${hostport##*]:} ;;
+        \[*\])
+            host=${hostport#[} ; host=${host%]} ; port=443 ;;
+        *:*)
+            host=${hostport%:*} ; port=${hostport##*:} ;;
+        *)
+            host=$hostport ; port=443 ;;
+    esac
+
+    case "$host" in
+        *:*)
+            connect="[$host]:$port" ; name_args="-verify_ip $host" ;;
+        *[!0-9.]*)
+            connect="$host:$port" ; name_args="-servername $host -verify_hostname $host" ;;
+        *)
+            connect="$host:$port" ; name_args="-verify_ip $host" ;;
+    esac
+
+    out=$(timeout 10 openssl s_client -connect "$connect" $name_args \
+              -verify 100 -verify_return_error < /dev/null 2>&1)
+    [ $? -eq 0 ] && return 0
+
+    reason=$(echo "$out" | sed -n -e 's/^verify error:num=[0-9]*://p' | head -n 1)
+    if [ -n "$reason" ] ; then
+        log_failure_msg "https: certificate of $host:$port not accepted: $reason"
+    else
+        reason=$(echo "$out" | grep -E 'errno=|error:' | head -n 1)
+        log_failure_msg "https: no TLS connection to $host:$port: ${reason:-openssl s_client failed}"
+    fi
+    log_failure_msg "https: the clock is $(date -u)"
+    case "$reason" in
+        *"not yet valid"*|*"has expired"*)
+            log_failure_msg "https: check the clock: a wrong clock makes valid certificates look expired or not yet valid"
+            ;;
+    esac
+    return 0
+}
+
 # wget HTTP/FTP download helper
 wget_run()
 {
@@ -127,8 +178,13 @@ wget_run()
 
     wget_args="-T 3 -O $onie_installer"
 
-    # Certificate checks need a sane clock (HTTPS_ENABLE builds only)
-    if [ "$type" = "https" ] && [ "$onie_https" = "yes" ] ; then
+    if [ "$type" = "https" ] && [ "$https_insecure" = "yes" ] ; then
+        # Only "onie-nos-install -k" / "onie-self-update -k" get here;
+        # discovery always checks.
+        log_warning_msg "INSECURE: not checking the certificate of $URL (-k)"
+        wget_args="$wget_args --no-check-certificate"
+    elif [ "$type" = "https" ] && [ "$onie_https" = "yes" ] ; then
+        # Certificate checks need a sane clock (HTTPS_ENABLE builds only)
         onie_https_time_sync
     fi
 
@@ -171,6 +227,10 @@ wget_run()
         --header "$header_version"      \
         "$URL" > $out_file 2>&1 && run_installer "$URL" && return 0
 
+    if [ "$type" = "https" ] && [ "$onie_https" = "yes" ] && \
+       [ "$https_insecure" != "yes" ] && [ ! -s "$onie_installer" ] ; then
+        https_explain_failure "$URL"
+    fi
     return 1
 }
 
@@ -470,11 +530,13 @@ rm -f $onie_installer
 [ -z "$onie_serial_num" ] && onie_serial_num="$(onie-sysinfo -s)"
 
 from_cli=no
+https_insecure=no
 onie_installer_parms=
 
 # Try static installer URL from CLI
 if [ -n "$onie_cli_static_url" ] ; then
     from_cli=yes
+    [ "$onie_cli_https_insecure" = "yes" ] && https_insecure=yes
     # also send to stdout of current process
     tee_log_file=/proc/$$/fd/1
     onie_installer_parms="$onie_cli_static_parms"
@@ -486,6 +548,7 @@ fi
 # Try static updater URL from CLI
 if [ -n "$onie_cli_static_update_url" ] ; then
     from_cli=yes
+    [ "$onie_cli_https_insecure" = "yes" ] && https_insecure=yes
     # also send to stdout of current process
     tee_log_file=/proc/$$/fd/1
     onie_installer_parms="$onie_cli_static_update_parms"

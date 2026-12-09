@@ -20,14 +20,34 @@ if [ "$onie_boot_reason" != "install" -a \
     return 1
 fi
 
+# -k comes before the URL, so "<URL> [<INSTALLER_ARGS>]" is unchanged.
+https_insecure=no
+if [ "$1" = "-k" ] ; then
+    https_insecure=yes
+    shift
+fi
+
 cli_static_url=$1
 
 [ -n "$cli_static_url" ] || {
     echo "Error: Installer URL not specified."
-    echo "Usage: $0 <URL> [<INSTALLER_ARGS>]"
-    echo "  URL types:   http, ftp, tftp"
+    echo "Usage: $0 [-k] <URL> [<INSTALLER_ARGS>]"
+    if [ "$onie_https" = "yes" ] ; then
+        echo "  URL types:   http, https, ftp, tftp"
+    else
+        echo "  URL types:   http, ftp, tftp"
+    fi
+    echo "  -k           https: do not check the server's certificate (INSECURE)"
     exit 1
 }
+
+if [ "$https_insecure" = "yes" ] ; then
+    echo "********************************************************************"
+    echo "WARNING: -k: the certificate of an https:// server is NOT checked."
+    echo "WARNING: Anyone on the network path can substitute the installer."
+    echo "WARNING: Use -k only to recover, for example from a wrong clock."
+    echo "********************************************************************"
+fi
 
 shift 1
 cli_static_parms="$@"
@@ -35,6 +55,8 @@ cli_static_parms="$@"
 onie_disco=
 onie_disco=$(add_parm "$onie_disco" onie_cli_static_url $cli_static_url)
 onie_disco=$(add_parm "$onie_disco" onie_cli_static_parms "$cli_static_parms")
+[ "$https_insecure" = "yes" ] && \
+    onie_disco=$(add_parm "$onie_disco" onie_cli_https_insecure yes)
 
 # stop discovery engine
 /etc/init.d/discover.sh stop > /dev/null 2>&1
