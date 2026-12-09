@@ -16,11 +16,29 @@
 #  To upgrade sha1 for new package:
 #     sha1sum ./gcc-8.3.0.tar.xz > ./upstream/gcc-8.3.0.tar.xz.sha1
 #     https://ftp.gnu.org/pub/gnu/gcc/gcc-8.3.0/gcc-8.3.0.tar.xz
-GCC_VERSION 			?= 14.4.0
+#
+# Toolchains this tree builds (see README.toolchain.md):
+#   14.4.0  the default: crosstool-NG 1.29.0, Debian 13 build image
+#   8.3.0   legacy, for machines that still pin it: crosstool-NG 1.24.0,
+#           its original configs, Debian 11 build image
+#           (.github/onie-build/Dockerfile with DEBIAN=11)
+XTOOLS_DEFAULT_GCC_VERSION	= 14.4.0
+XTOOLS_LEGACY_GCC_VERSIONS	= 8.3.0
+GCC_VERSION 			?= $(XTOOLS_DEFAULT_GCC_VERSION)
+
+ifneq ($(filter $(GCC_VERSION),$(XTOOLS_LEGACY_GCC_VERSIONS)),)
+  XTOOLS_LEGACY = yes
+else
+  XTOOLS_LEGACY = no
+endif
 
 # https://uclibc-ng.org/
 XTOOLS_LIBC 			?= uClibc-ng
-XTOOLS_LIBC_VERSION 		?= 1.0.60
+ifeq ($(XTOOLS_LEGACY),yes)
+  XTOOLS_LIBC_VERSION 		?= 1.0.38
+else
+  XTOOLS_LIBC_VERSION 		?= 1.0.60
+endif
 
 # Kernel-headers version the cross toolchain (uClibc) is built against.
 # Deliberately decoupled from LINUX_VERSION (the image kernel): a libc
@@ -28,16 +46,26 @@ XTOOLS_LIBC_VERSION 		?= 1.0.60
 # kernel, so the image kernel can advance without rebuilding the cross
 # toolchain.  This is a crosstool-NG kernel series (major.minor, the
 # CT_LINUX_V_<major>_<minor> choice); crosstool-NG picks and verifies the
-# point release (6.16.9 in crosstool-NG 1.29.0).
+# point release (6.16.9 in crosstool-NG 1.29.0).  The legacy toolchain
+# is built against the image kernel's headers, as before.
 XTOOLS_LINUX_VERSION 		?= 6.16
 
 # http://crosstool-ng.github.io/
 CROSSTOOL_NG_DESC		= crosstool-NG
-CROSSTOOL_NG_VERSION		= 1.29.0
+ifeq ($(XTOOLS_LEGACY),yes)
+  CROSSTOOL_NG_VERSION		= 1.24.0
+  CROSSTOOL_NG_URLS		+= $(ONIE_MIRROR) http://crosstool-ng.org/download/crosstool-ng \
+				   https://github.com/crosstool-ng/crosstool-ng/releases/download/crosstool-ng-$(CROSSTOOL_NG_VERSION)
+  CROSSTOOL_NG_SERIES		= series-1.24.0
+else
+  CROSSTOOL_NG_VERSION		= 1.29.0
+  CROSSTOOL_NG_URLS		+= $(ONIE_MIRROR) https://github.com/crosstool-ng/crosstool-ng/releases/download/crosstool-ng-$(CROSSTOOL_NG_VERSION)
+  CROSSTOOL_NG_SERIES		= series
+endif
 CROSSTOOL_NG_TARBALL		= crosstool-ng-$(CROSSTOOL_NG_VERSION).tar.xz
-CROSSTOOL_NG_URLS		+= $(ONIE_MIRROR) https://github.com/crosstool-ng/crosstool-ng/releases/download/crosstool-ng-$(CROSSTOOL_NG_VERSION)
 CROSSTOOL_NG_BUILD_DIR		= $(BUILDDIR)/crosstool-ng
-CROSSTOOL_NG_STAMP_DIR		= $(CROSSTOOL_NG_BUILD_DIR)/stamp
+# The legacy crosstool-NG keeps its stamps apart, so one tree can build both.
+CROSSTOOL_NG_STAMP_DIR		= $(CROSSTOOL_NG_BUILD_DIR)/stamp$(if $(filter yes,$(XTOOLS_LEGACY)),-$(CROSSTOOL_NG_VERSION))
 CROSSTOOL_NG_DIR		= $(CROSSTOOL_NG_BUILD_DIR)/crosstool-ng-$(CROSSTOOL_NG_VERSION)
 
 CROSSTOOL_NG_SRCPATCHDIR	= $(PATCHDIR)/crosstool-NG
@@ -91,8 +119,8 @@ crosstool-ng-patch: $(CROSSTOOL_NG_PATCH_STAMP)
 $(CROSSTOOL_NG_PATCH_STAMP): $(CROSSTOOL_NG_SOURCE_STAMP)
 	$(Q) rm -f $@ && eval $(PROFILE_STAMP)
 	$(Q) echo "==== Patching Crosstool_Ng ===="
-	$(Q) if test -s $(CROSSTOOL_NG_SRCPATCHDIR)/series; then \
-		$(SCRIPTDIR)/apply-patch-series $(CROSSTOOL_NG_SRCPATCHDIR)/series $(CROSSTOOL_NG_DIR); \
+	$(Q) if test -s $(CROSSTOOL_NG_SRCPATCHDIR)/$(CROSSTOOL_NG_SERIES); then \
+		$(SCRIPTDIR)/apply-patch-series $(CROSSTOOL_NG_SRCPATCHDIR)/$(CROSSTOOL_NG_SERIES) $(CROSSTOOL_NG_DIR); \
 	     fi
 	$(Q) touch $@
 

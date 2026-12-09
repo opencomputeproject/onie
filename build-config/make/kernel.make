@@ -117,9 +117,12 @@ endif
 # CONFIG_STACK_VALIDATION= on the command line overrides the value from .config
 # in every (sub-)make, so objtool is not invoked, WITHOUT having to disable the
 # RETPOLINE/ORC kconfig options that select it.  Modern kernels (6.x+) keep full
-# stack validation.
+# stack validation.  The legacy GCC 8.3.0 toolchain (and an external one,
+# XTOOLS_ENABLE=no) builds old kernels as before, with no such relaxation.
+ifeq ($(XTOOLS_ENABLE)$(XTOOLS_LEGACY),yesno)
 KERNEL_OLD_GCC_COMPAT = $(if $(shell [ "$(LINUX_MAJOR_VERSION)" -lt 6 ] 2>/dev/null && echo old),\
 	CONFIG_STACK_VALIDATION= KBUILD_HOSTCFLAGS=-Wno-error KCFLAGS=-Wno-error)
+endif
 
 kernel-build: $(KERNEL_BUILD_STAMP)
 $(KERNEL_BUILD_STAMP): $(KERNEL_SOURCE_STAMP) $(LINUX_NEW_FILES) $(LINUXDIR)/.config | $(XTOOLS_BUILD_STAMP)
