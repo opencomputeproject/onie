@@ -29,6 +29,14 @@ else
 XTOOLS_CONFIG		?= conf/crosstool/gcc-$(GCC_VERSION)/$(XTOOLS_LIBC)-$(XTOOLS_LIBC_VERSION)/crosstool.$(ONIE_ARCH).defconfig
 XTOOLS_HEADERS_VERSION	= $(XTOOLS_LINUX_VERSION)
 endif
+
+# Stop early when this GCC version has no crosstool-NG config for the
+# machine's architecture.
+ifndef MAKE_CLEAN
+  ifeq ($(wildcard $(XTOOLS_CONFIG)),)
+    $(error No GCC $(GCC_VERSION) toolchain config for ONIE_ARCH $(ONIE_ARCH) ($(XTOOLS_CONFIG) does not exist).  GCC $(GCC_VERSION) toolchains exist for: $(or $(sort $(patsubst crosstool.%,%,$(basename $(notdir $(wildcard conf/crosstool/gcc-$(GCC_VERSION)/*/crosstool.*config))))),none).  See README.toolchain.md)
+  endif
+endif
 XTOOLS_ROOT		= $(BUILDDIR)/x-tools
 XTOOLS_VERSION		= $(ONIE_ARCH)-g$(GCC_VERSION)-lnx$(XTOOLS_HEADERS_VERSION)-$(XTOOLS_LIBC)-$(XTOOLS_LIBC_VERSION)
 XTOOLS_DIR		= $(XTOOLS_ROOT)/$(XTOOLS_VERSION)

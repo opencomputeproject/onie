@@ -512,6 +512,10 @@ ifeq ($(FIRMWARE_UPDATE_ENABLE),yes)
   include make/firmware-update.make
 endif
 
+# Legacy toolchain / pinned kernel warnings; after every package, so a
+# package's XTOOLS_DEFAULT_GCC_ONLY entry is seen.
+include make/toolchain-check.make
+
 # Some sub-package build scripts (notably grub's autogen.sh) invoke the
 # interpreter as "${PYTHON:-python}".  A bare "python" no longer exists on
 # modern systems now that python2 is gone, so point $(PYTHON) at python3.
@@ -534,6 +538,7 @@ download: $(DOWNLOAD)
 PHONY += all
 all: $(KERNEL) $(UBOOT) $(SYSROOT) $(IMAGE) $(SBOM_STAMP)
 	$(Q) echo "=== Finished making onie-$(PLATFORM) $(LSB_RELEASE_TAG) ==="
+	$(Q) $(ONIE_PIN_WARNING_END)
 
 PHONY += demo
 demo: $(KERNEL) $(DEMO_IMAGE)
