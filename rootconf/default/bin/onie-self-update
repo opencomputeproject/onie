@@ -21,7 +21,7 @@ if [ "$onie_boot_reason" != "update" -a \
     return 1
 fi
 
-args="evh"
+args="ekvh"
 
 usage()
 {
@@ -38,6 +38,12 @@ COMMAND LINE OPTIONS
 	-v
 		Be verbose.  Print what is happening.
 
+	-k
+		https: do not check the server's certificate.
+		*INSECURE* -- anyone on the network path can substitute
+		the updater.  Use only to recover, for example from a
+		wrong clock.
+
 	-e
 
 		Embed ONIE in the hard disk.
@@ -51,6 +57,7 @@ EOF
 
 verbose=no
 embed=no
+https_insecure=no
 
 while getopts "$args" a ; do
     case $a in
@@ -60,6 +67,9 @@ while getopts "$args" a ; do
             ;;
         e)
             embed=yes
+            ;;
+        k)
+            https_insecure=yes
             ;;
         v)
             export verbose=yes
@@ -83,9 +93,19 @@ cli_static_update_url=$1
 shift 1
 cli_static_update_parms="$@"
 
+if [ "$https_insecure" = "yes" ] ; then
+    echo "********************************************************************"
+    echo "WARNING: -k: the certificate of an https:// server is NOT checked."
+    echo "WARNING: Anyone on the network path can substitute the updater."
+    echo "WARNING: Use -k only to recover, for example from a wrong clock."
+    echo "********************************************************************"
+fi
+
 onie_disco=
 onie_disco=$(add_parm "$onie_disco" onie_cli_static_update_url $cli_static_update_url)
 onie_disco=$(add_parm "$onie_disco" onie_cli_static_update_parms "$cli_static_update_parms")
+[ "$https_insecure" = "yes" ] && \
+    onie_disco=$(add_parm "$onie_disco" onie_cli_https_insecure yes)
 
 # stop discovery engine
 /etc/init.d/discover.sh stop > /dev/null 2>&1
