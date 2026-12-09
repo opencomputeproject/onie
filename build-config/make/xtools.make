@@ -20,9 +20,17 @@
 #   CT_DEBUG_CT_SAVE_STEPS_GZIP=y
 #
 
+# The legacy toolchain keeps its original full .config files and naming: its
+# kernel headers follow the image kernel (LINUX_RELEASE).
+ifeq ($(XTOOLS_LEGACY),yes)
+XTOOLS_CONFIG		?= conf/crosstool/gcc-$(GCC_VERSION)/$(XTOOLS_LIBC)-$(XTOOLS_LIBC_VERSION)/crosstool.$(ONIE_ARCH).config
+XTOOLS_HEADERS_VERSION	= $(LINUX_RELEASE)
+else
 XTOOLS_CONFIG		?= conf/crosstool/gcc-$(GCC_VERSION)/$(XTOOLS_LIBC)-$(XTOOLS_LIBC_VERSION)/crosstool.$(ONIE_ARCH).defconfig
+XTOOLS_HEADERS_VERSION	= $(XTOOLS_LINUX_VERSION)
+endif
 XTOOLS_ROOT		= $(BUILDDIR)/x-tools
-XTOOLS_VERSION		= $(ONIE_ARCH)-g$(GCC_VERSION)-lnx$(XTOOLS_LINUX_VERSION)-$(XTOOLS_LIBC)-$(XTOOLS_LIBC_VERSION)
+XTOOLS_VERSION		= $(ONIE_ARCH)-g$(GCC_VERSION)-lnx$(XTOOLS_HEADERS_VERSION)-$(XTOOLS_LIBC)-$(XTOOLS_LIBC_VERSION)
 XTOOLS_DIR		= $(XTOOLS_ROOT)/$(XTOOLS_VERSION)
 XTOOLS_BUILD_DIR	= $(XTOOLS_DIR)/build
 XTOOLS_INSTALL_DIR	= $(XTOOLS_DIR)/install
@@ -56,7 +64,19 @@ CT_NG_COMPONENTS =	\
 	make-4.2.1.tar.bz2		\
 	ncurses-6.0.tar.gz
 
-ifeq ($(GCC_VERSION),14.4.0)
+ifeq ($(GCC_VERSION),8.3.0)
+CT_NG_COMPONENTS +=	\
+	binutils-2.32.tar.bz2 \
+	expat-2.2.6.tar.bz2	    \
+	gcc-8.3.0.tar.xz		\
+	gdb-7.12.1.tar.xz       \
+	gmp-6.1.2.tar.xz		\
+	isl-0.20.tar.xz		\
+	mpc-1.1.0.tar.gz        \
+	mpfr-4.1.0.tar.xz		\
+	strace-4.26.tar.xz      \
+	zlib-1.2.11.tar.xz      
+else ifeq ($(GCC_VERSION),14.4.0)
 # crosstool-NG 1.29.0 fetches the GCC 14.4.0 toolchain component set itself
 # (the generated crosstool config enables downloads) using its own pinned
 # per-component checksums, so no component tarballs are pre-fetched here.
@@ -121,6 +141,19 @@ $(XTOOLS_DOWNLOAD_STAMP): $(XTOOLS_PREP_STAMP) | $(KERNEL_DOWNLOAD_STAMP) $(UCLI
 		$(F) $(CROSSTOOL_ONIE_MIRROR) $(call ct_ng_urls,$(F)) && ) true
 	$(Q) touch $@
 
+ifeq ($(XTOOLS_LEGACY),yes)
+#
+# Legacy toolchain: set CT_LINUX_VERSION and CT_LINUX_V_a_b=y in the copied
+# config, as before the toolchain move.
+#
+CT_LINUX_V = $(subst .,_,$(LINUX_VERSION))
+$(XTOOLS_BUILD_DIR)/.config: $(XTOOLS_CONFIG) $(XTOOLS_PREP_STAMP)
+	$(Q) echo "==== Copying $(XTOOLS_CONFIG) to $@ ===="
+	$(Q) cp -v $< $(XTOOLS_BUILD_DIR)/.config
+	$(Q) echo "==== Setting kernel version to $(LINUX_VERSION).$(LINUX_MINOR_VERSION) in .config ===="
+	$(Q) sed -i 's/CT_LINUX_VERSION=.*"/CT_LINUX_VERSION="$(LINUX_VERSION).$(LINUX_MINOR_VERSION)"/g' $(XTOOLS_BUILD_DIR)/.config
+	$(Q) sed -i 's/CT_LINUX_V_$(CT_LINUX_V) is not set/CT_LINUX_V_$(CT_LINUX_V)=y/g' $(XTOOLS_BUILD_DIR)/.config
+else
 #
 # Select the toolchain kernel-headers series (CT_LINUX_V_a_b=y) before
 # expanding the defconfig, so kconfig resolves CT_LINUX_VERSION to the point
@@ -136,6 +169,8 @@ $(XTOOLS_BUILD_DIR)/.config: $(XTOOLS_CONFIG) $(XTOOLS_PREP_STAMP) $(CROSSTOOL_N
 	$(Q) cd $(XTOOLS_BUILD_DIR) && DEFCONFIG=defconfig $(CROSSTOOL_NG_DIR)/ct-ng defconfig
 	$(Q) grep -q '^CT_LINUX_V_$(CT_LINUX_V)=y' $@ || \
 		{ echo "ERROR: crosstool-NG $(CROSSTOOL_NG_VERSION) has no kernel-headers series $(XTOOLS_LINUX_VERSION)" ; rm -f $@ ; false ; }
+
+endif
 
 xtools-config: $(XTOOLS_BUILD_DIR)/.config $(CROSSTOOL_NG_BUILD_STAMP)
 	$(Q) cd $(XTOOLS_BUILD_DIR) && $(CROSSTOOL_NG_DIR)/ct-ng menuconfig

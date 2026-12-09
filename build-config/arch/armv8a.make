@@ -29,7 +29,12 @@ KERNEL_INSTALL_DEPS	+= $(KERNEL_VMLINUZ_INSTALL_STAMP) $(KERNEL_DTB_INSTALL_STAM
 #Toolchain Options
 # Note glibc used, rather than uClibc
 XTOOLS_LIBC ?= glibc
-XTOOLS_LIBC_VERSION ?= 2.44
+ifeq ($(GCC_VERSION),8.3.0)
+  # legacy toolchain
+  XTOOLS_LIBC_VERSION ?= 2.29
+else
+  XTOOLS_LIBC_VERSION ?= 2.44
+endif
 
 STRACE_ENABLE ?= yes
 
