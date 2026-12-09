@@ -43,6 +43,9 @@ OPENSSL_ENABLE = yes
 MOKUTIL_ENABLE = yes
 KEYUTILS_ENABLE = yes
 
+# Certificate-verified https:// installer downloads (README.https)
+HTTPS_ENABLE = yes
+
 #
 # Console parameters can be defined here (default values are in
 # build-config/arch/x86_64.make).
