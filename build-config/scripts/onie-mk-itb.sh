@@ -22,8 +22,7 @@ MACHINE_PREFIX="$2"
 }
 
 ARCH="$3"
-if [ "$ARCH" != "ppc" ] &&
-   [ "$ARCH" != "arm" ] &&
+if [ "$ARCH" != "arm" ] &&
    [ "$ARCH" != "arm64" ] ; then
     echo "Error: Unsupported architecture: $ARCH"
     exit 1

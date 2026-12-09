@@ -10,7 +10,7 @@
 # makefile fragment that defines the build of the onie cross-compiled U-Boot
 #
 
-UBOOT_VERSION		?= 2013.01.01
+UBOOT_VERSION		?= 2018.03
 UBOOT_TARBALL		= u-boot-$(UBOOT_VERSION).tar.bz2
 UBOOT_TARBALL_URLS	+= $(ONIE_MIRROR) http://mirror.cyberbits.eu/u-boot \
 			   ftp://ftp.denx.de/pub/u-boot
