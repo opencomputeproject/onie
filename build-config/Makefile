@@ -379,8 +379,9 @@ endif
 # https:// fetch.  See README.https.
 HTTPS_ENABLE ?= no
 
-# NTP servers used before an https:// fetch, after any the DHCP server
-# offers (option 42).  Space separated; "host:port" is accepted.
+# Fallback NTP servers for the clock check before an https:// fetch, used
+# only when the DHCP server offers none (option 42).  Space separated;
+# "host:port" is accepted.
 HTTPS_NTP_SERVERS ?= pool.ntp.org
 
 # Site CA certificates (PEM files, or directories of *.pem / *.crt files)

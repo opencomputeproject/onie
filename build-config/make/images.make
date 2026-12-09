@@ -361,6 +361,8 @@ endif
 ifeq ($(HTTPS_ENABLE),yes)
 	$(Q) echo "onie_https=yes" >> $(MACHINE_CONF)
 	$(Q) echo "onie_ca_bundle_date=$(or $(CA_BUNDLE_VERSION),none)" >> $(MACHINE_CONF)
+	$(Q) echo "onie_https_ntp_servers=\"$(strip $(HTTPS_NTP_SERVERS))\"" >> $(MACHINE_CONF)
+	$(Q) echo "onie_build_epoch=$(ONIE_BUILD_EPOCH)" >> $(MACHINE_CONF)
 endif
 ifeq ($(SECURE_GRUB),yes)
 	$(Q) echo "onie_secure_grub=$(SECURE_GRUB)" >> $(MACHINE_CONF)
