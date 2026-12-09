@@ -32,6 +32,22 @@ else
   XTOOLS_LEGACY = no
 endif
 
+# Stop before anything is fetched or built for a toolchain that cannot be
+# built here.  (A "clean" goal still runs.)
+ifndef MAKE_CLEAN
+  ifeq ($(filter $(GCC_VERSION),$(XTOOLS_DEFAULT_GCC_VERSION) $(XTOOLS_LEGACY_GCC_VERSIONS)),)
+    $(error GCC $(GCC_VERSION) is no longer supported; use $(XTOOLS_DEFAULT_GCC_VERSION) (default) or $(XTOOLS_LEGACY_GCC_VERSIONS) (legacy) and drop or update the GCC_VERSION pin.  See README.toolchain.md)
+  endif
+  # crosstool-NG 1.24.0 and GCC 8.3.0 do not build with a GCC 14 host
+  # compiler (the Debian 13 build image).
+  ifeq ($(XTOOLS_LEGACY),yes)
+    XTOOLS_HOST_GCC_MAJOR := $(firstword $(subst ., ,$(shell gcc -dumpversion 2>/dev/null)))
+    ifeq ($(shell test "0$(XTOOLS_HOST_GCC_MAJOR)" -ge 14 && echo too-new),too-new)
+      $(error GCC $(GCC_VERSION) is a legacy toolchain and does not build on this host (host GCC $(XTOOLS_HOST_GCC_MAJOR), as in the Debian 13 build image); build in the Debian 11 image (.github/onie-build/Dockerfile built with --build-arg DEBIAN=11).  See README.toolchain.md)
+    endif
+  endif
+endif
+
 # https://uclibc-ng.org/
 XTOOLS_LIBC 			?= uClibc-ng
 ifeq ($(XTOOLS_LEGACY),yes)
