@@ -63,7 +63,9 @@ RUN case "$DEBIAN" in \
     libtool \
     libtool-bin \
     locales \
+    meson \
     mtools \
+    ninja-build \
     pesign \
     pkgconf \
     python3-all-dev \

@@ -96,7 +96,7 @@ else ifeq ($(GCC_VERSION),14.4.0)
 # the next URL.  crosstool-NG then takes these from CT_LOCAL_TARBALLS_DIR
 # (DOWNLOADDIR) and does not download them.  Keep the versions in step with
 # the CT_GMP_V_* / CT_MPFR_V_* / CT_MPC_V_* / CT_ISL_V_* choices in the
-# defconfigs; the .sha1 pins match crosstool-NG's own chksum files.
+# defconfigs; the .sha512 pins match crosstool-NG's own chksum files.
 CT_NG_COMPONENTS +=	\
 	gmp-6.3.0.tar.xz		\
 	isl-0.27.tar.xz			\
@@ -114,7 +114,7 @@ endif
 # Upstream locations for the crosstool-NG components, tried in order
 # after $(CROSSTOOL_ONIE_MIRROR) so a toolchain can still be built when
 # the ONIE mirror is unavailable.  Every tarball is still verified
-# against its SHA1 in $(UPSTREAMDIR).  mirrors.kernel.org comes first, as
+# against its SHA512 in $(UPSTREAMDIR).  mirrors.kernel.org comes first, as
 # in the crosstool-NG defconfigs: ftp.gnu.org has had outages where its
 # connections time out.
 CT_NG_GNU_MIRRORS = http://mirrors.kernel.org/gnu http://ftp.gnu.org/gnu
