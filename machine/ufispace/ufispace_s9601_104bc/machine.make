@@ -42,6 +42,9 @@ EXTRA_CMDLINE_LINUX = earlycon=uart8250,io,0x3f8 acpi_osi="Linux"
 # Enable OpenSSL
 OPENSSL_ENABLE = yes
 
+# Certificate-verified https:// installer downloads (README.https)
+HTTPS_ENABLE = yes
+
 #
 # Console parameters can be defined here (default values are in
 # build-config/arch/x86_64.make).

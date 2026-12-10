@@ -110,6 +110,10 @@ ifeq ($(OPENSSL_ENABLE),yes)
   PACKAGES_INSTALL_STAMPS += $(OPENSSL_INSTALL_STAMP)
 endif
 
+ifeq ($(HTTPS_ENABLE),yes)
+  PACKAGES_INSTALL_STAMPS += $(CA_BUNDLE_INSTALL_STAMP)
+endif
+
 ifeq ($(MOKUTIL_ENABLE),yes)
   PACKAGES_INSTALL_STAMPS += $(MOKUTIL_INSTALL_STAMP)
 endif
@@ -353,6 +357,12 @@ ifeq ($(UEFI_ENABLE),yes)
 endif
 ifeq ($(SECURE_BOOT_EXT),yes)
 	$(Q) echo "onie_secure_boot_ext=$(SECURE_BOOT_EXT)" >> $(MACHINE_CONF)
+endif
+ifeq ($(HTTPS_ENABLE),yes)
+	$(Q) echo "onie_https=yes" >> $(MACHINE_CONF)
+	$(Q) echo "onie_ca_bundle_date=$(or $(CA_BUNDLE_VERSION),none)" >> $(MACHINE_CONF)
+	$(Q) echo "onie_https_ntp_servers=\"$(strip $(HTTPS_NTP_SERVERS))\"" >> $(MACHINE_CONF)
+	$(Q) echo "onie_build_epoch=$(ONIE_BUILD_EPOCH)" >> $(MACHINE_CONF)
 endif
 ifeq ($(SECURE_GRUB),yes)
 	$(Q) echo "onie_secure_grub=$(SECURE_GRUB)" >> $(MACHINE_CONF)

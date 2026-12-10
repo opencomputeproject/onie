@@ -1,0 +1,120 @@
+=================================================
+Certificate-verified https:// downloads in ONIE
+=================================================
+
+ONIE fetches NOS installers and ONIE updaters with busybox ``wget``.  By
+default ONIE has no https:// support at all.  A machine built with
+``HTTPS_ENABLE = yes`` fetches https:// URLs with the server's certificate
+checked: the chain must lead to a trusted CA, the certificate must be valid
+at the current time, and it must name the host in the URL.  A download that
+fails any of these checks is refused.
+
+Enabling it
+===========
+
+Set it in the machine's ``machine.make`` (or on the make command line)::
+
+    HTTPS_ENABLE = yes
+
+This:
+
+- builds OpenSSL into the image (``OPENSSL_ENABLE``; Secure Boot machines
+  already have it);
+- builds busybox with ``FEATURE_WGET_OPENSSL`` (wget runs
+  ``openssl s_client -verify_return_error -verify_hostname <host>``) and
+  ``NTPD``, and forces busybox's own TLS (``FEATURE_WGET_HTTPS``, ``TLS``,
+  ``SSL_CLIENT``, ``SSL_SERVER``) off.  busybox's own TLS never checks
+  certificates, and wget silently falls back to it if it cannot run openssl,
+  so it must not be built.  These settings are applied after the machine's
+  busybox config, which cannot override them;
+- installs a CA bundle as ``/usr/ssl/cert.pem``, OpenSSL's default CA file
+  (see below);
+- sets the clock before the first https:// download (see below).
+
+The image grows by the CA bundle (about 0.1 MB compressed) and the busybox
+changes on a machine that already has OpenSSL, and by about 2.2 MB
+compressed (7.5 MB unpacked) on one that does not.
+
+With ``HTTPS_ENABLE = no`` (the default) nothing changes.
+
+Trusted CAs
+===========
+
+The default trust store is the Mozilla CA bundle as extracted by the curl
+project (https://curl.se/docs/caextract.html), pinned by date in
+``build-config/make/ca-bundle.make`` and recorded in the image as
+``onie_ca_bundle_date`` in ``/etc/machine.conf``.  Firmware lives for years
+and root CAs are added and withdrawn, so the bundle is refreshed with ONIE
+releases; a site that relies on https:// for a long time should trust its
+own CA instead.
+
+Site CAs, at build time:
+
+``HTTPS_CA_EXTRA = <files or directories>``
+    PEM certificates (files, or directories of ``*.pem`` / ``*.crt``)
+    appended to the bundle.  Paths are as seen by the build (inside the
+    build container, if one is used).
+
+``HTTPS_CA_ONLY = yes``
+    Trust only the ``HTTPS_CA_EXTRA`` certificates; the Mozilla bundle is
+    not shipped.
+
+At run time, OpenSSL's environment variables replace the default store for
+one command::
+
+    SSL_CERT_FILE=/path/to/ca.pem onie-nos-install https://server/installer
+
+There is deliberately no way to add a CA through DHCP: DHCP is not
+authenticated, so that would let whoever answers DHCP decide what ONIE
+trusts.
+
+The clock
+=========
+
+A certificate is valid only between its notBefore and notAfter dates, and a
+switch's real-time clock is often wrong (a dead battery reads 1970 or 2000).
+Before the first https:// download of each boot ONIE therefore:
+
+1. runs ``ntpd -q`` once, for at most 15 seconds, against the NTP servers
+   the DHCP server offered (option 42) or, only when it offered none, the
+   build-time fallback ``HTTPS_NTP_SERVERS`` (default ``pool.ntp.org``;
+   space separated, ``host:port`` accepted);
+2. if the clock is still earlier than the image's build time, sets it to
+   the build time, with a warning.
+
+The hardware clock is not written.
+
+The NTP Pool asks vendors that ship ``pool.ntp.org`` in a product to request
+a vendor zone (https://www.ntppool.org/en/vendors.html).  Builders who ship
+ONIE should set ``HTTPS_NTP_SERVERS`` to their own vendor zone or servers;
+sites without Internet access should offer NTP servers in DHCP option 42.
+
+When a download is refused
+==========================
+
+wget hides openssl's messages and reports only ``error getting response``.
+After a failed https:// download ONIE repeats the TLS handshake with the
+same checks and logs the reason and the clock, for example::
+
+    Failure: https: certificate of 10.1.1.1:443 not accepted: certificate is not yet valid
+    Failure: https: the clock is Mon Jan  1 00:00:20 UTC 2001
+    Failure: https: check the clock: a wrong clock makes valid certificates look expired or not yet valid
+
+Discovery never skips the check.  For recovery, an operator on the console
+can skip it for one install or update::
+
+    onie-nos-install -k https://server/installer [installer args]
+    onie-self-update -k https://server/updater [updater args]
+
+``-k`` must come before the URL.  It prints a warning and is logged: anyone
+on the network path can then substitute the image.
+
+Testing
+=======
+
+``emulation/ci-https-install-test.sh`` boots a kvm_x86_64 image under QEMU
+against host https:// servers with a test PKI, and checks that a trusted
+certificate installs and that an unknown CA, a wrong clock and a wrong host
+name are refused, and that ``onie-nos-install -k`` and
+``onie-self-update -k`` override.  CI runs it on
+every build.

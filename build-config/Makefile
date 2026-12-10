@@ -244,6 +244,8 @@ endif
 SKIP_ETHMGMT_MACS ?= no
 
 ONIE_BUILD_DATE := $(shell LC_ALL=C date -Imin)
+# The same time in seconds since the epoch (expanded only where used).
+ONIE_BUILD_EPOCH = $(shell date -d '$(ONIE_BUILD_DATE)' +%s)
 
 TREE_STAMP  = $(STAMPDIR)/tree
 tree-stamp: $(TREE_STAMP)
@@ -370,6 +372,28 @@ ifeq ($(XTOOLS_LIBC),glibc)
   endif
 endif
 
+# Certificate-verified https:// installer downloads.  When yes, busybox
+# wget fetches https:// URLs through "openssl s_client", which checks the
+# server's certificate and host name against the CA bundle in
+# /usr/ssl/cert.pem, and ONIE sets the clock with NTP before the first
+# https:// fetch.  See README.https.
+HTTPS_ENABLE ?= no
+
+# Fallback NTP servers for the clock check before an https:// fetch, used
+# only when the DHCP server offers none (option 42).  Space separated;
+# "host:port" is accepted.
+HTTPS_NTP_SERVERS ?= pool.ntp.org
+
+# Site CA certificates (PEM files, or directories of *.pem / *.crt files)
+# to trust in addition to the Mozilla CA bundle.  With HTTPS_CA_ONLY=yes
+# the image trusts only these, and the Mozilla bundle is left out.
+HTTPS_CA_EXTRA ?=
+HTTPS_CA_ONLY ?= no
+
+ifeq ($(HTTPS_ENABLE),yes)
+  OPENSSL_ENABLE = yes
+endif
+
 include make/kernel-download.make
 ifeq ($(XTOOLS_ENABLE),yes)
   include make/crosstool-ng.make
@@ -452,6 +476,9 @@ ifeq ($(IPMITOOL_ENABLE),yes)
 endif
 ifeq ($(OPENSSL_ENABLE),yes)
   include make/openssl.make
+endif
+ifeq ($(HTTPS_ENABLE),yes)
+  include make/ca-bundle.make
 endif
 ifeq ($(MOKUTIL_ENABLE),yes)
   include make/mokutil.make
