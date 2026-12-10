@@ -19,8 +19,8 @@
 # The kernel this tree builds by default.  A machine that sets another
 # LINUX_VERSION / LINUX_MINOR_VERSION pins its kernel, and the build warns
 # about it (make/toolchain-check.make, README.toolchain.md).
-LINUX_DEFAULT_VERSION		= 5.4
-LINUX_DEFAULT_MINOR_VERSION	= 86
+LINUX_DEFAULT_VERSION		= 6.18
+LINUX_DEFAULT_MINOR_VERSION	= 67
 
 LINUX_VERSION		?= $(LINUX_DEFAULT_VERSION)
 LINUX_MAJOR_VERSION	= $(firstword $(subst ., ,$(LINUX_VERSION)))
