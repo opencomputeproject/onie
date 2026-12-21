@@ -11,7 +11,7 @@
 
 FLASHROM_VERSION		= 1.8.0
 FLASHROM_TARBALL		= flashrom-v$(FLASHROM_VERSION).tar.xz
-FLASHROM_TARBALL_URLS		+= $(ONIE_MIRROR) https://download.flashrom.org/releases/
+FLASHROM_TARBALL_URLS		+= $(ONIE_MIRROR) https://download.flashrom.org/releases
 FLASHROM_BUILD_DIR		= $(USER_BUILDDIR)/flashrom
 FLASHROM_DIR			= $(FLASHROM_BUILD_DIR)/flashrom-v$(FLASHROM_VERSION)
 FLASHROM_MESON_BUILD		= $(FLASHROM_DIR)/onie-build
@@ -81,7 +81,7 @@ $(FLASHROM_BUILD_STAMP): $(FLASHROM_SOURCE_STAMP) $(PCIUTILS_BUILD_STAMP) \
 		echo "sys_root = '$(DEV_SYSROOT)'" ; \
 		echo "" ; \
 		echo "[built-in options]" ; \
-		echo "c_args = ['-Os']" ; \
+		echo "c_args = ['-Os', '--sysroot=$(DEV_SYSROOT)']" ; \
 		echo "c_link_args = ['--sysroot=$(DEV_SYSROOT)']" ; \
 	} > $(FLASHROM_CROSS_FILE)
 	$(Q) rm -rf $(FLASHROM_MESON_BUILD)
