@@ -502,15 +502,19 @@ prompt_yes_no()
     return 1
 }
 
-# Before the first https:// fetch of this boot, set the clock so that a
+# Before each https:// fetch, make sure the clock is sane so that a
 # server certificate's validity dates can be checked.  An RTC with a dead
 # battery reads 1970 or 2000, and then every certificate is "not yet
 # valid".
 #
-# 1. Ask NTP once, for at most 15 seconds: the servers the DHCP server
+# 1. Ask NTP, for at most 15 seconds: the servers the DHCP server
 #    offered (option 42, saved by udhcp4_net), or, only if it offered
 #    none, the build-time fallback HTTPS_NTP_SERVERS
 #    (onie_https_ntp_servers in machine.conf; default pool.ntp.org).
+#    Once NTP has answered it is not asked again this boot.  After a
+#    failure it is asked again on the next https:// fetch, but no sooner
+#    than 60 seconds later, so that discovery, which tries many URLs in a
+#    row, does not wait 15 seconds for each.
 # 2. If the clock is still earlier than the time this image was built,
 #    it is certainly wrong: set it to the build time.
 #
@@ -518,29 +522,38 @@ prompt_yes_no()
 onie_https_time_sync()
 {
     local done_file="${ONIE_RUN_DIR}/https-time-sync"
+    local last_file="${ONIE_RUN_DIR}/https-time-sync.last"
     local servers=""
     local peers=""
-    local s
+    local s now last
 
     [ -e "$done_file" ] && return 0
     mkdir -p "$ONIE_RUN_DIR"
-    touch "$done_file"
 
-    [ -r "${ONIE_RUN_DIR}/dhcp.ntpsrv" ] && servers="$(cat ${ONIE_RUN_DIR}/dhcp.ntpsrv)"
-    [ -n "$(echo $servers)" ] || servers="$onie_https_ntp_servers"
-    for s in $servers ; do
-        case " $peers " in
-            *" -p $s "*) ;;
-            *) peers="$peers -p $s" ;;
-        esac
-    done
+    # Seconds since boot: the wall clock may jump when it is set.
+    now=$(cut -d. -f1 /proc/uptime)
+    last=$(cat "$last_file" 2>/dev/null)
+    case "$last" in *[!0-9]*) last="" ;; esac
 
-    if [ -n "$peers" ] ; then
-        log_info_msg "Setting the clock with NTP:$(echo "$peers" | sed -e 's/ -p / /g')"
-        if timeout 15 ntpd -n -q $peers > /dev/null 2>&1 ; then
-            log_info_msg "Clock set by NTP: $(date -u)"
-        else
-            log_warning_msg "No NTP server answered within 15 seconds; the clock is $(date -u)"
+    if [ -z "$last" ] || [ $(( now - last )) -ge 60 ] ; then
+        [ -r "${ONIE_RUN_DIR}/dhcp.ntpsrv" ] && servers="$(cat ${ONIE_RUN_DIR}/dhcp.ntpsrv)"
+        [ -n "$(echo $servers)" ] || servers="$onie_https_ntp_servers"
+        for s in $servers ; do
+            case " $peers " in
+                *" -p $s "*) ;;
+                *) peers="$peers -p $s" ;;
+            esac
+        done
+
+        if [ -n "$peers" ] ; then
+            echo "$now" > "$last_file"
+            log_info_msg "Setting the clock with NTP:$(echo "$peers" | sed -e 's/ -p / /g')"
+            if timeout 15 ntpd -n -q $peers > /dev/null 2>&1 ; then
+                log_info_msg "Clock set by NTP: $(date -u)"
+                touch "$done_file"
+            else
+                log_warning_msg "No NTP server answered within 15 seconds; the clock is $(date -u)"
+            fi
         fi
     fi
 
