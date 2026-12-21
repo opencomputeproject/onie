@@ -74,12 +74,24 @@ e2fsprogs-configure-help: $(ZLIB_BUILD_STAMP) $(LZO_BUILD_STAMP) \
 
 # Note that libblkid comes out of the util-linux build, so it is
 # disabled here.
+# mke2fs.conf.custom.in replaces the upstream defaults both in /etc and
+# in mke2fs's compiled-in profile.  It drops two ext4 features that
+# e2fsprogs 1.47 turns on and older systems cannot read: a NOS's own GRUB
+# reads ONIE-BOOT, GRUB before 2.12 refuses metadata_csum_seed, and
+# e2fsck before 1.47 refuses orphan_file.  The same holds for every
+# partition a NOS installer formats from ONIE.
 e2fsprogs-configure: $(E2FSPROGS_CONFIGURE_STAMP)
 $(E2FSPROGS_CONFIGURE_STAMP): $(ZLIB_BUILD_STAMP) $(LZO_BUILD_STAMP) \
 			      $(UTILLINUX_BUILD_STAMP) $(E2FSPROGS_PATCH_STAMP) | \
 			      $(DEV_SYSROOT_INIT_STAMP)
 	$(Q) rm -f $@ && eval $(PROFILE_STAMP)
 	$(Q) echo "====  Configure e2fsprogs-$(E2FSPROGS_VERSION) ===="
+	$(Q) sed -e 's/,metadata_csum_seed//' -e 's/,orphan_file//' \
+		$(E2FSPROGS_DIR)/misc/mke2fs.conf.in > $(E2FSPROGS_DIR)/misc/mke2fs.conf.custom.in
+	$(Q) if grep -qE 'metadata_csum_seed|orphan_file' $(E2FSPROGS_DIR)/misc/mke2fs.conf.custom.in ; then \
+		echo "ERROR: mke2fs.conf.custom.in still enables metadata_csum_seed or orphan_file" ; \
+		exit 1 ; \
+	     fi
 	$(Q) cd $(E2FSPROGS_DIR) && PATH='$(CROSSBIN):$(PATH)'	\
 		$(E2FSPROGS_DIR)/configure			\
 		--enable-elf-shlibs				\
@@ -131,6 +143,8 @@ $(E2FSPROGS_INSTALL_STAMP): $(SYSROOT_INIT_STAMP) $(E2FSPROGS_BUILD_STAMP) $(ZLI
 	$(Q) cp -av $(DEV_SYSROOT)/usr/bin/{chattr,lsattr} $(SYSROOTDIR)/usr/bin/
 	$(Q) cp -av $(DEV_SYSROOT)/usr/sbin/{e2fsck,fsck} $(SYSROOTDIR)/usr/sbin/
 	$(Q) cp -av $(DEV_SYSROOT)/usr/sbin/resize2fs $(SYSROOTDIR)/usr/sbin/
+	$(Q) mkdir -p $(SYSROOTDIR)/etc
+	$(Q) cp -av $(E2FSPROGS_DIR)/misc/mke2fs.conf $(SYSROOTDIR)/etc/mke2fs.conf
 	$(Q) ln -sf mke2fs $(SYSROOTDIR)/usr/sbin/mkfs.ext2
 	$(Q) ln -sf mke2fs $(SYSROOTDIR)/usr/sbin/mkfs.ext3
 	$(Q) ln -sf mke2fs $(SYSROOTDIR)/usr/sbin/mkfs.ext4
