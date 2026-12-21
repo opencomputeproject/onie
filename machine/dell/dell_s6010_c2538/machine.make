@@ -29,9 +29,6 @@ CONSOLE_FLAG = 0
 EXTRA_CMDLINE_LINUX = i2c-ismt.bus_speed=100
 
 
-# Older GCC required for older 3.2 kernel
-GCC_VERSION = 4.9.2
-
 #-------------------------------------------------------------------------------
 #
 # Local Variables:
