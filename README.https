@@ -29,7 +29,7 @@ This:
   busybox config, which cannot override them;
 - installs a CA bundle as ``/usr/ssl/cert.pem``, OpenSSL's default CA file
   (see below);
-- sets the clock before the first https:// download (see below).
+- checks the clock before each https:// download (see below).
 
 The image grows by the CA bundle (about 0.1 MB compressed) and the busybox
 changes on a machine that already has OpenSSL, and by about 2.2 MB
@@ -73,16 +73,21 @@ The clock
 
 A certificate is valid only between its notBefore and notAfter dates, and a
 switch's real-time clock is often wrong (a dead battery reads 1970 or 2000).
-Before the first https:// download of each boot ONIE therefore:
+Before each https:// download ONIE therefore:
 
-1. runs ``ntpd -q`` once, for at most 15 seconds, against the NTP servers
-   the DHCP server offered (option 42) or, only when it offered none, the
+1. runs ``ntpd -q``, for at most 15 seconds, against the NTP servers the
+   DHCP server offered (option 42) or, only when it offered none, the
    build-time fallback ``HTTPS_NTP_SERVERS`` (default ``pool.ntp.org``;
-   space separated, ``host:port`` accepted);
+   space separated, ``host:port`` accepted).  Once a server has answered,
+   NTP is not asked again that boot; if none answers, a later download
+   asks again, at most once a minute;
 2. if the clock is still earlier than the image's build time, sets it to
    the build time, with a warning.
 
 The hardware clock is not written.
+
+NTP is not authenticated.  Whoever answers DHCP or NTP can set the clock
+back, and then a certificate that has expired verifies again.
 
 The NTP Pool asks vendors that ship ``pool.ntp.org`` in a product to request
 a vendor zone (https://www.ntppool.org/en/vendors.html).  Builders who ship
