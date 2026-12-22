@@ -1,0 +1,121 @@
+Banana Pi BPI-R3 RAM rescue
+===========================
+
+This experimental target is for the original MT7986A BPI-R3 with the
+MT7531 switch. Do not use it on the R3 Mini or R4. It starts ONIE in
+RAM from an existing FIT-capable U-Boot. It provides an unauthenticated
+local serial shell for board bring-up. Keep physical access restricted.
+
+There is no installed ONIE, flash updater, automatic NOS discovery,
+factory identity provisioning or storage layout. The kernel omits MMC,
+MTD, PCI, USB and WLAN. The rescue device tree requests only the copper
+WAN and CPU switch ports. This does not establish isolation during
+firmware startup or prove switch behavior on hardware.
+
+Build
+-----
+
+Use an ONIE build host with the normal source and build dependencies,
+plus device-tree-compiler (including fdtoverlay and fdtget), u-boot-tools
+(mkimage and dumpimage), cpio and Python 3. The following example uses
+the external Bootlin GCC 8.4 / glibc 2.30 SDK on Linux x86-64. Start
+in the ONIE repository root. Keep the host build tools on PATH.
+
+::
+
+    set -e
+    sdk="$PWD/build/r3-sdk"
+    archive=aarch64--glibc--stable-2020.02-2.tar.bz2
+    url=https://toolchains.bootlin.com/downloads/releases/toolchains/aarch64/tarballs
+    mkdir -p "$sdk" build/download
+    curl -fL "$url/$archive" -o "$sdk/$archive"
+    echo "55eb1a29c01c4cc92943acdecf87e7cfa7d6c33b025faf0867f98c6c9cbc0bca  $sdk/$archive" | sha256sum -c -
+    tar -xjf "$sdk/$archive" -C "$sdk" --strip-components=1
+    (cd "$sdk" && ./relocate-sdk.sh)
+    mkdir "$sdk/cross"
+    ln -s "$sdk"/bin/aarch64-* "$sdk/cross/"
+
+    linux=linux-6.12.123.tar.xz
+    curl -fL "https://cdn.kernel.org/pub/linux/kernel/v6.x/$linux" -o "build/download/$linux"
+    echo "392e4f76ff9c70efabf4dc6d35ed340934b8b8c58e1c02fe8e19c53d842d37d5  build/download/$linux" | sha256sum -c -
+
+    make -C build-config -j4 MACHINEROOT=../machine/bananapi \
+        MACHINE=bananapi_bpi_r3 XTOOLS_ENABLE=no \
+        TARGET=aarch64-buildroot-linux-gnu CROSSBIN="$sdk/cross" \
+        XTOOLS_BUILD_STAMP="$sdk/cross/aarch64-buildroot-linux-gnu-gcc" \
+        XTOOLS_VERSION=bpi-r3-bootlin-2020.02-2 XTOOLS_LIBC_VERSION=2.30 all
+
+Test before loading
+-------------------
+
+::
+
+    fit=build/images/bananapi_bpi_r3-r0.itb
+    sha256sum "$fit"
+    python3 machine/bananapi/bananapi_bpi_r3/test-rescue.py "$fit" \
+        --qemu qemu-system-aarch64
+
+Omit --qemu for structural checks only. Run the test on trusted local
+builds. It checks the FIT references, hashes, load ranges, board DTB
+and startup configuration. QEMU virt boots the extracted kernel and
+initramfs without disks or networking, using its own device tree and
+PL011 console. It checks the ONIE platform ID and rescue shell. This
+does not exercise U-Boot, the MediaTek UART, the fan or the switch.
+
+One-shot board procedure (pending hardware validation)
+------------------------------------------------------
+
+Use an isolated lab board with a known working boot medium and serial
+recovery. Disconnect all LAN and SFP links before powering up. Connect
+only the WAN jack to a dedicated TFTP host and attach the 3.3 V serial
+console at 115200 8N1. Interrupt autoboot. Verify the firmware supports
+FIT, SHA-256, gzip, TFTP on WAN and the RAM addresses in rescue.its.
+Check bdinfo for RAM reservations and sufficient space for the FIT at
+0x58000000. Do not proceed if any precondition fails.
+
+Serve the locally verified FIT by its basename. Example volatile U-Boot
+commands for a directly attached server at 192.0.2.1 follow. Stop on
+any failure. Do not save the environment.
+
+::
+
+    setenv ipaddr 192.0.2.2
+    setenv serverip 192.0.2.1
+    tftpboot 0x58000000 bananapi_bpi_r3-r0.itb
+    hash sha256 0x58000000 ${filesize}
+    iminfo 0x58000000
+
+Compare the whole-file hash with the trusted build host over a separate
+channel. Embedded FIT hashes alone do not authenticate the image. Only
+after a match and successful image inspection, run the following.
+
+::
+
+    setenv bootargs console=ttyS0,115200n8 boot_reason=rescue boot_env=recovery
+    bootm 0x58000000#bananapi_bpi_r3
+
+Press Enter at the console. Check the platform, kernel log, cooling
+and link inventory before enabling any interface.
+
+::
+
+    onie-sysinfo -p
+    dmesg
+    ip link show
+    cat /sys/class/thermal/thermal_zone*/temp
+
+Expect arm64-bananapi_bpi_r3-r0, a CPU interface and wan on that
+interface, with no LAN user ports. Check fan operation and temperature.
+If the interface names are eth0 and wan, test only the isolated peer.
+
+::
+
+    ip link set eth0 up
+    ip link set wan up
+    ip addr add 192.0.2.2/24 dev wan
+    ping -c 3 192.0.2.1
+
+Record the console output and link counters. Power off on any anomaly.
+To return to the installed OS, power cycle with the original boot medium
+and allow normal autoboot. Verify normal operation before reconnecting
+any other cables. Never run an installer or updater from this target.
