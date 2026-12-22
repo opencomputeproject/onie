@@ -62,8 +62,8 @@ initramfs without disks or networking, using its own device tree and
 PL011 console. It checks the ONIE platform ID and rescue shell. This
 does not exercise U-Boot, the MediaTek UART, the fan or the switch.
 
-One-shot board procedure (pending hardware validation)
-------------------------------------------------------
+One-shot board procedure
+------------------------
 
 Use an isolated lab board with a known working boot medium and serial
 recovery. Disconnect all LAN and SFP links before powering up. Connect
@@ -79,6 +79,9 @@ any failure. Do not save the environment.
 
 ::
 
+    setenv autostart no
+    setenv verify yes
+    setenv netmask 255.255.255.0
     setenv ipaddr 192.0.2.2
     setenv serverip 192.0.2.1
     tftpboot 0x58000000 bananapi_bpi_r3-r0.itb
@@ -100,12 +103,28 @@ and link inventory before enabling any interface.
 ::
 
     onie-sysinfo -p
+    onie-sysinfo -l
+    onie-sysinfo -v
     dmesg
     ip link show
     cat /sys/class/thermal/thermal_zone*/temp
 
-Expect arm64-bananapi_bpi_r3-r0, a CPU interface and wan on that
-interface, with no LAN user ports. Check fan operation and temperature.
+Expect arm64-bananapi_bpi_r3-r0 and u-boot. Check for a CPU interface
+and wan on that interface, with no LAN user ports. The Linux 6.12.123
+BPI-R3 tree uses inverted fan PWM. Cooling state 0 can leave the fan
+stationary at idle. To check rotation, identify the pwm-fan device and
+request maximum cooling for the test. Leave thermal management enabled.
+The setting is volatile. A successful write does not establish rotation.
+Check the fan visually before proceeding.
+
+::
+
+    c=/sys/class/thermal/cooling_device0
+    if [ "$(cat "$c/type")" = pwm-fan ] && [ "$(cat "$c/max_state")" = 2 ]; then
+        echo 2 > "$c/cur_state"
+        cat "$c/cur_state"
+    fi
+
 If the interface names are eth0 and wan, test only the isolated peer.
 
 ::
@@ -113,9 +132,53 @@ If the interface names are eth0 and wan, test only the isolated peer.
     ip link set eth0 up
     ip link set wan up
     ip addr add 192.0.2.2/24 dev wan
-    ping -c 3 192.0.2.1
+    sleep 5
+    ethtool wan
+    ping -c 5 -s 1472 192.0.2.1
+    cat /proc/net/dev
+    ip addr del 192.0.2.2/24 dev wan
+    ip link set wan down
+    ip link set eth0 down
 
 Record the console output and link counters. Power off on any anomaly.
 To return to the installed OS, power cycle with the original boot medium
 and allow normal autoboot. Verify normal operation before reconnecting
 any other cables. Never run an installer or updater from this target.
+
+Hardware checks and limits
+--------------------------
+
+The original BPI-R3 booted the FIT from RAM using OpenWrt U-Boot
+2024.10-r28959-29397011cc over the copper WAN port. A warm reboot
+from the first rescue shell returned to the firmware menu. The revised
+payload booted from there and reported u-boot. Exiting the shell and
+pressing Enter reopened the console. The kernel exposed neither an MTD
+table nor an MMC host. The fan was observed spinning at cooling state 2
+on the initial boot.
+
+The following checks used a directly connected host with all other
+Ethernet ports disconnected.
+
+* The WAN link negotiated 1000 Mb/s full duplex. Five 1500-byte IP
+  echo requests in each direction passed for both IPv4 and IPv6.
+  Use the two WAN link-local addresses and the outgoing interface
+  for IPv6, with 1452 bytes of ICMPv6 data.
+* Three administrative down/up cycles of wan recovered link and
+  passed two IPv4 pings each. WAN error and drop counters stayed zero.
+* Manually running udhcpc with a temporary address hook obtained and
+  released a DHCP lease. The server confirmed the release. This test
+  did not exercise automatic NOS discovery.
+* wget and tftp each retrieved a 1 MiB data file to tmpfs. Both
+  SHA-256 digests matched the host. No downloaded file was executed.
+* onie-support produced a readable archive in tmpfs with machine
+  configuration, system information, kernel command line and dmesg.
+  Keep support archives private because they contain the environment.
+
+Linux 6.12.123 reports missing interrupt-names on this device tree.
+The driver uses its legacy indexed IRQ mapping. Both Ethernet
+interrupt counters advanced during the tests.
+
+These checks cover RAM rescue only. They do not certify port isolation,
+automatic thermal trip behavior, return to an installed NOS or ONIE
+compliance. Persistent boot, board identity, installation, update and
+uninstall require a separate platform design and validation.
