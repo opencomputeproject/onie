@@ -119,6 +119,7 @@ def smoke(work, qemu):
            "-kernel", work / "Image", "-initrd", work / "ramdisk",
            "-append", "console=ttyAMA0,115200"]
     command = (b'set -x; test "$(onie-sysinfo -p)" = arm64-bananapi_bpi_r3-r0 && '
+               b'test "$(onie-sysinfo -l)" = u-boot && '
                b'test "$(uname -m)" = aarch64 && test ! -e /proc/mtd && '
                b'test -d /sys/class/net/lo && test ! -e /sys/class/mmc_host && '
                b'test -r /proc/net/tcp && test -r /proc/net/tcp6 && '

@@ -16,8 +16,8 @@ LINUX_MINOR_VERSION = 123
 KERNEL_DTB = mediatek/mt7986a-bananapi-bpi-r3.dtb
 KERNEL_DTB_PATH = dts/$(KERNEL_DTB)
 
+# Keep FIRMWARE_TYPE unset so onie-sysinfo reports U-Boot.
 UBOOT_ENABLE = no
-FIRMWARE_TYPE = uboot
 STRACE_ENABLE = no
 MTDUTILS_ENABLE = no
 I2CTOOLS_ENABLE = no
