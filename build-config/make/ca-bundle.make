@@ -16,7 +16,7 @@
 # holds only the site CAs.
 #
 # The bundle is dated, and pinned like any other package: to refresh it,
-# change CA_BUNDLE_VERSION and its upstream/cacert-<date>.pem.sha1.  The
+# change CA_BUNDLE_VERSION and its upstream/cacert-<date>.pem.sha512.  The
 # date is recorded as onie_ca_bundle_date in /etc/machine.conf.
 #
 
