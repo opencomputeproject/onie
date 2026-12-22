@@ -78,7 +78,10 @@ log_end_msg
 # mtd devices
 # Use the names found in /proc/mtd to create symlinks in /dev.
 # /dev/mtd-<NAME>
-mtds=$(sed -e 's/://' -e 's/"//g' /proc/mtd | tail -n +2 | awk '{ print $1 ":" $4 }')
+mtds=
+if [ -r /proc/mtd ]; then
+    mtds=$(sed -e 's/://' -e 's/"//g' /proc/mtd | tail -n +2 | awk '{ print $1 ":" $4 }')
+fi
 for x in $mtds ; do
     dev=/dev/${x%:*}
     name=${x#*:}
