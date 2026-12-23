@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-2.0
-# Banana Pi BPI-R3 (MT7986A), one-shot rescue from the existing U-Boot.
+# Banana Pi BPI-R3 (MT7986A), rescue from the existing U-Boot.
 ONIE_ARCH = armv8a
 SWITCH_ASIC_VENDOR = none
 VENDOR_REV ?= 0
@@ -30,5 +30,5 @@ override KEXEC_ENABLE = no
 override REQUIRE_CXX_LIBS = no
 
 ifneq ($(filter image-bin image-updater recovery-iso recovery-initrd pxe-efi64,$(MAKECMDGOALS)),)
-  $(error BPI-R3 only supports the ram-rescue image)
+  $(error BPI-R3 supports rescue FITs only)
 endif

@@ -1,16 +1,16 @@
-Banana Pi BPI-R3 RAM rescue
-===========================
+Banana Pi BPI-R3 rescue
+=======================
 
 This experimental target is for the original MT7986A BPI-R3 with the
 MT7531 switch. Do not use it on the R3 Mini or R4. It starts ONIE in
 RAM from an existing FIT-capable U-Boot. It provides an unauthenticated
 local serial shell for board bring-up. Keep physical access restricted.
 
-There is no installed ONIE, flash updater, automatic NOS discovery,
-factory identity provisioning or storage layout. The kernel omits MMC,
-MTD, PCI, USB and WLAN. The rescue device tree requests only the copper
-WAN and CPU switch ports. This does not establish isolation during
-firmware startup or prove switch behavior on hardware.
+The default RAM kernel omits MMC. The optional SD kernel includes the
+MediaTek MMC driver, fixed-voltage regulators and GPT support. Neither
+image partitions a card, replaces firmware or starts discovery. Both
+omit MTD, PCI, USB and WLAN and expose only the copper WAN and CPU
+switch ports. This does not establish isolation during firmware startup.
 
 Build
 -----
@@ -39,11 +39,14 @@ in the ONIE repository root. Keep the host build tools on PATH.
     curl -fL "https://cdn.kernel.org/pub/linux/kernel/v6.x/$linux" -o "build/download/$linux"
     echo "392e4f76ff9c70efabf4dc6d35ed340934b8b8c58e1c02fe8e19c53d842d37d5  build/download/$linux" | sha256sum -c -
 
-    make -C build-config -j4 MACHINEROOT=../machine/bananapi \
-        MACHINE=bananapi_bpi_r3 XTOOLS_ENABLE=no \
-        TARGET=aarch64-buildroot-linux-gnu CROSSBIN="$sdk/cross" \
-        XTOOLS_BUILD_STAMP="$sdk/cross/aarch64-buildroot-linux-gnu-gcc" \
-        XTOOLS_VERSION=bpi-r3-bootlin-2020.02-2 XTOOLS_LIBC_VERSION=2.30 all
+    build_r3() {
+        make -C build-config -j4 MACHINEROOT=../machine/bananapi \
+            MACHINE=bananapi_bpi_r3 XTOOLS_ENABLE=no \
+            TARGET=aarch64-buildroot-linux-gnu CROSSBIN="$sdk/cross" \
+            XTOOLS_BUILD_STAMP="$sdk/cross/aarch64-buildroot-linux-gnu-gcc" \
+            XTOOLS_VERSION=bpi-r3-bootlin-2020.02-2 XTOOLS_LIBC_VERSION=2.30 "$@"
+    }
+    build_r3 all
 
 Test before loading
 -------------------
@@ -62,8 +65,8 @@ initramfs without disks or networking, using its own device tree and
 PL011 console. It checks the ONIE platform ID and rescue shell. This
 does not exercise U-Boot, the MediaTek UART, the fan or the switch.
 
-One-shot board procedure
-------------------------
+One-shot RAM board procedure
+----------------------------
 
 Use an isolated lab board with a known working boot medium and serial
 recovery. Disconnect all LAN and SFP links before powering up. Connect
@@ -143,10 +146,10 @@ If the interface names are eth0 and wan, test only the isolated peer.
 Record the console output and link counters. Power off on any anomaly.
 To return to the installed OS, power cycle with the original boot medium
 and allow normal autoboot. Verify normal operation before reconnecting
-any other cables. Never run an installer or updater from this target.
+any other cables. Never install from the RAM-only image.
 
-Hardware checks and limits
---------------------------
+RAM hardware checks
+-------------------
 
 The original BPI-R3 booted the FIT from RAM using OpenWrt U-Boot
 2024.10-r28959-29397011cc over the copper WAN port. A warm reboot
@@ -178,7 +181,62 @@ Linux 6.12.123 reports missing interrupt-names on this device tree.
 The driver uses its legacy indexed IRQ mapping. Both Ethernet
 interrupt counters advanced during the tests.
 
-These checks cover RAM rescue only. They do not certify port isolation,
-automatic thermal trip behavior, return to an installed NOS or ONIE
-compliance. Persistent boot, board identity, installation, update and
-uninstall require a separate platform design and validation.
+Optional microSD rescue
+-----------------------
+
+Run each profile separately in the same shell. The kernel build tree
+is shared. Select the SD boot switches on the original BPI-R3. The SD
+overlay enables the removable four-bit controller at up to 52 MHz.
+Do not use this image with eMMC selected.
+
+::
+
+    build_r3 sd-rescue
+    checker=machine/bananapi/bananapi_bpi_r3/test-rescue.py
+    sd=build/images/bananapi_bpi_r3-r0-sd.itb
+    python3 "$checker" "$sd" --sd --qemu qemu-system-aarch64
+
+For a read-only check, follow the RAM TFTP procedure with the SD filename.
+At the console confirm that /sys/block/mmcblk0/device/type reads SD and
+compare /proc/partitions with the intended GPT. This image provides raw
+card access. It contains no card profile or MMC environment configuration.
+
+Private installer image
+-----------------------
+
+The optional sd-local target packages the environment tools used in the
+OpenWrt trial. Supply a trusted directory outside the checkout containing
+only the following inputs. No card identifiers or binaries ship here.
+
+* opt-env/fw_printenv, opt-env/libc.so and opt-env/libgcc_s.so.1 from
+  the same verified AArch64 OpenWrt root filesystem. Use regular files.
+  The build creates fw_setenv and runs both tools with their own musl.
+* etc/fw_env.config for the board's verified redundant U-Boot environment.
+  Check the offsets against the card and test the tools on a RAM copy.
+* etc/openwrt-onie.slot for the selected card and blank production slot.
+  Follow the standalone installer's enrollment and recovery instructions
+  at https://github.com/0xbadcaffe/openwrt-onie#readme before proceeding.
+
+::
+
+    export R3_SD_ROOT=/path/to/private-inputs
+    build_r3 sd-local
+    local_fit=build/images/bananapi_bpi_r3-r0-sd-local.itb
+    python3 "$checker" "$local_fit" --sd-local --qemu qemu-system-aarch64
+
+Keep the local FIT private. Use only a successful fresh build. QEMU has
+no card. It tests both environment tools on a temporary file in RAM.
+To boot from a prepared card, have the existing U-Boot recovery entry
+load the verified FIT from its dedicated slot at 0x58000000 and use the
+same bootargs and bootm commands as above. Confirm an independent route
+back to U-Boot before installing. No partition offsets are assumed here.
+
+SD hardware evidence
+--------------------
+
+A separately assembled build using this kernel configuration and SD
+overlay booted ONIE from a prepared microSD. The external installer
+installed OpenWrt 25.12.7. Recovery returned to ONIE and OpenWrt then
+booted automatically after power removal. The OpenWrt PCIe probe timed
+out. These tests do not qualify automatic discovery, upgrades, uninstall,
+port isolation or full ONIE compliance.
