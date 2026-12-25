@@ -9,7 +9,7 @@
 # This is a makefile fragment that defines the build of zlib
 #
 
-ZLIB_VERSION		= 1.3.2
+ZLIB_VERSION		= 1.4
 ZLIB_TARBALL		= zlib-$(ZLIB_VERSION).tar.xz
 ZLIB_TARBALL_URLS	+= $(ONIE_MIRROR) \
 			   https://github.com/madler/zlib/releases/download/v$(ZLIB_VERSION) \
