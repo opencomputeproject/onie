@@ -23,6 +23,14 @@ ED25519_KEY=/etc/dropbear/dropbear_ed25519_host_key
 
 [ -r /lib/onie/dropbear-arch ] && . /lib/onie/dropbear-arch
 
+# True for a P-256 ECDSA or 1024-bit RSA key.  dropbear before 2026.95
+# can leak a P-256 key through signature timing (CVE-2026-146431), so a
+# saved key of that kind must not stay in use.
+is_weak_key() {
+    dropbearkey -y -f "$1" 2> /dev/null | \
+        grep -qE '^(ecdsa-sha2-nistp256 |ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAAAgQ)'
+}
+
 get_keys() {
     # If keys are already present just return
     [ -r "$ED25519_KEY" ] && [ -r "$ECDSA_KEY" ] && [ -r "$RSA_KEY" ] && return 0
@@ -32,9 +40,9 @@ get_keys() {
         # genereate ed25519 key
         dropbearkey -t ed25519 -f $ED25519_KEY > /dev/null 2>&1
         # genereate ecdsa key
-        dropbearkey -t ecdsa -s 256 -f $ECDSA_KEY > /dev/null 2>&1
+        dropbearkey -t ecdsa -s 384 -f $ECDSA_KEY > /dev/null 2>&1
         # genereate rsa key
-        dropbearkey -t rsa -s 1024 -f $RSA_KEY > /dev/null 2>&1
+        dropbearkey -t rsa -s 2048 -f $RSA_KEY > /dev/null 2>&1
     }
 }
 
