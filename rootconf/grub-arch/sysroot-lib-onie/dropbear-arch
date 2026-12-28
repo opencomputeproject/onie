@@ -7,6 +7,14 @@
 
 . /lib/onie/onie-blkdev-common
 
+# Rename into place, so a power cut cannot leave a partial key that every
+# later boot would load.
+save_key() {
+    mkdir -p "$(dirname "$onie_config_dir/$1")"
+    cp "$1" "$onie_config_dir/$1.new" && sync && \
+        mv "$onie_config_dir/$1.new" "$onie_config_dir/$1"
+}
+
 # The RSA and DSS keys are stored in the ONIE-CONFIG partition.  If
 # the keys are missing generate the keys and store the results for
 # future boots.
@@ -20,26 +28,23 @@ get_keys_arch() {
     else
         # genereate ed25519 key
         dropbearkey -t ed25519 -f $ED25519_KEY > /dev/null 2>&1
-        mkdir -p "$(dirname $onie_config_dir/$ED25519_KEY)"
-        cp $ED25519_KEY "$onie_config_dir/$ED25519_KEY"
+        save_key $ED25519_KEY
     fi
 
-    if [ -r "$onie_config_dir/$ECDSA_KEY" ] ; then
+    if [ -r "$onie_config_dir/$ECDSA_KEY" ] && ! is_weak_key "$onie_config_dir/$ECDSA_KEY" ; then
         cp "$onie_config_dir/$ECDSA_KEY" $ECDSA_KEY
     else
         # genereate ecdsa key
-        dropbearkey -t ecdsa -s 256 -f $ECDSA_KEY > /dev/null 2>&1
-        mkdir -p "$(dirname $onie_config_dir/$ECDSA_KEY)"
-        cp $ECDSA_KEY "$onie_config_dir/$ECDSA_KEY"
+        dropbearkey -t ecdsa -s 384 -f $ECDSA_KEY > /dev/null 2>&1
+        save_key $ECDSA_KEY
     fi
 
-    if [ -r "$onie_config_dir/$RSA_KEY" ] ; then
+    if [ -r "$onie_config_dir/$RSA_KEY" ] && ! is_weak_key "$onie_config_dir/$RSA_KEY" ; then
         cp "$onie_config_dir/$RSA_KEY" $RSA_KEY
     else
         # genereate rsa key
-        dropbearkey -t rsa -s 1024 -f $RSA_KEY > /dev/null 2>&1
-        mkdir -p "$(dirname $onie_config_dir/$RSA_KEY)"
-        cp $RSA_KEY "$onie_config_dir/$RSA_KEY"
+        dropbearkey -t rsa -s 2048 -f $RSA_KEY > /dev/null 2>&1
+        save_key $RSA_KEY
     fi
 
 }

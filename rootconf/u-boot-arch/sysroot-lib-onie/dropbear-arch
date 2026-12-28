@@ -9,6 +9,13 @@ ed25519_var=onie_dropbear_ed25519_host_key
 ecdsa_var=onie_dropbear_ecdsa_host_key
 rsa_var=onie_dropbear_rsa_host_key
 
+# Pass the value as an argument: "fw_setenv -s" cuts lines at 1023
+# characters, and a 2048-bit RSA key is longer than that.
+save_key() {
+    fw_setenv -f "$1" "$(uuencode -m "$2" r | tr ' \n' '@#')" || \
+        log_failure_msg "Unable to save dropbear ssh server key: $1"
+}
+
 # The RSA and DSS keys are stored in U-Boot environment variables.  If
 # the variables are empty generate the keys and store the results for
 # future boots.
@@ -26,38 +33,31 @@ get_keys_arch() {
     if [ -n "$ecdsa_val" ] ; then
         # decode base64 string
         echo "$ecdsa_val" | tr '@#' ' \n' | uudecode -o $ECDSA_KEY
-    else
+        if is_weak_key $ECDSA_KEY ; then
+            rm -f $ECDSA_KEY
+            ecdsa_val=
+        fi
+    fi
+    if [ -z "$ecdsa_val" ] ; then
         # genereate ecdsa key
-        dropbearkey -t ecdsa -s 256 -f $ECDSA_KEY > /dev/null 2>&1
+        dropbearkey -t ecdsa -s 384 -f $ECDSA_KEY > /dev/null 2>&1
     fi
 
     rsa_val=$(fw_printenv -n "$rsa_var" 2> /dev/null)
     if [ -n "$rsa_val" ] ; then
         # decode base64 string
         echo "$rsa_val" | tr '@#' ' \n' | uudecode -o $RSA_KEY
-    else
+        if is_weak_key $RSA_KEY ; then
+            rm -f $RSA_KEY
+            rsa_val=
+        fi
+    fi
+    if [ -z "$rsa_val" ] ; then
         # genereate rsa key
-        dropbearkey -t rsa -s 1024 -f $RSA_KEY > /dev/null 2>&1
+        dropbearkey -t rsa -s 2048 -f $RSA_KEY > /dev/null 2>&1
     fi
 
-    if [ -z "$ed25519_val" ] || [ -z "$ecdsa_val" ] || [ -z "$rsa_val" ] ; then
-        tmp_env=$(mktemp)
-        # encode key values
-        if [ -z "$ed25519_val" ] ; then
-            ed25519_val=$(uuencode -m $ED25519_KEY r | tr ' \n' '@#')
-            echo "$ed25519_var $ed25519_val" >> $tmp_env
-        fi
-        if [ -z "$ecdsa_val" ] ; then
-            ecdsa_val=$(uuencode -m $ECDSA_KEY r | tr ' \n' '@#')
-            echo "$ecdsa_var $ecdsa_val" >> $tmp_env
-        fi
-        if [ -z "$rsa_val" ] ; then
-            rsa_val=$(uuencode -m $RSA_KEY r | tr ' \n' '@#')
-            echo "$rsa_var $rsa_val" >> $tmp_env
-        fi
-        fw_setenv -f -s $tmp_env || {
-            log_failure_msg "Unable to save dropbear ssh server keys"
-        }            
-        rm -f $tmp_env
-    fi
+    [ -n "$ed25519_val" ] || save_key $ed25519_var $ED25519_KEY
+    [ -n "$ecdsa_val" ] || save_key $ecdsa_var $ECDSA_KEY
+    [ -n "$rsa_val" ] || save_key $rsa_var $RSA_KEY
 }
