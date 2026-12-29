@@ -20,11 +20,19 @@
 #   CT_DEBUG_CT_SAVE_STEPS_GZIP=y
 #
 
-# The legacy toolchain keeps its original full .config files and naming: its
-# kernel headers follow the image kernel (LINUX_RELEASE).
+# The legacy toolchain keeps its original full .config files and naming.  Its
+# kernel headers default to the machine's kernel; a machine can pin an older
+# release that crosstool-NG 1.24 supports while building a newer kernel
+# (headers are backwards compatible).
 ifeq ($(XTOOLS_LEGACY),yes)
 XTOOLS_CONFIG		?= conf/crosstool/gcc-$(GCC_VERSION)/$(XTOOLS_LIBC)-$(XTOOLS_LIBC_VERSION)/crosstool.$(ONIE_ARCH).config
-XTOOLS_HEADERS_VERSION	= $(LINUX_RELEASE)
+XTOOLS_LINUX_VERSION		?= $(LINUX_VERSION)
+XTOOLS_LINUX_MINOR_VERSION	?= $(LINUX_MINOR_VERSION)
+XTOOLS_LINUX_RELEASE		= $(XTOOLS_LINUX_VERSION).$(XTOOLS_LINUX_MINOR_VERSION)
+XTOOLS_LINUX_TARBALL	= linux-$(XTOOLS_LINUX_RELEASE).tar.xz
+XTOOLS_LINUX_TARBALL_URLS = $(ONIE_MIRROR) \
+	https://www.kernel.org/pub/linux/kernel/v$(firstword $(subst ., ,$(XTOOLS_LINUX_VERSION))).x
+XTOOLS_HEADERS_VERSION	= $(XTOOLS_LINUX_RELEASE)
 else
 XTOOLS_CONFIG		?= conf/crosstool/gcc-$(GCC_VERSION)/$(XTOOLS_LIBC)-$(XTOOLS_LIBC_VERSION)/crosstool.$(ONIE_ARCH).defconfig
 XTOOLS_HEADERS_VERSION	= $(XTOOLS_LINUX_VERSION)
@@ -159,6 +167,9 @@ xtools-download: $(XTOOLS_DOWNLOAD_STAMP)
 $(XTOOLS_DOWNLOAD_STAMP): $(XTOOLS_PREP_STAMP) | $(KERNEL_DOWNLOAD_STAMP) $(UCLIBC_DOWNLOAD_STAMP)
 	$(Q) rm -f $@ && eval $(PROFILE_STAMP)
 	$(Q) echo "==== Getting upstream crosstool-NG component libraries ===="
+	$(Q) [ "$(XTOOLS_LEGACY)" != yes ] || [ "$(XTOOLS_LINUX_RELEASE)" = "$(LINUX_RELEASE)" ] || \
+		$(SCRIPTDIR)/fetch-package $(DOWNLOADDIR) $(UPSTREAMDIR) \
+		$(XTOOLS_LINUX_TARBALL) $(XTOOLS_LINUX_TARBALL_URLS)
 	$(Q) $(foreach F,$(CT_NG_COMPONENTS),echo "==== Getting upstream $(F) ====" && \
 		$(SCRIPTDIR)/fetch-package $(DOWNLOADDIR) $(UPSTREAMDIR) \
 		$(F) $(CROSSTOOL_ONIE_MIRROR) $(call ct_ng_urls,$(F)) && ) true
@@ -169,12 +180,12 @@ ifeq ($(XTOOLS_LEGACY),yes)
 # Legacy toolchain: set CT_LINUX_VERSION and CT_LINUX_V_a_b=y in the copied
 # config, as before the toolchain move.
 #
-CT_LINUX_V = $(subst .,_,$(LINUX_VERSION))
+CT_LINUX_V = $(subst .,_,$(XTOOLS_LINUX_VERSION))
 $(XTOOLS_BUILD_DIR)/.config: $(XTOOLS_CONFIG) $(XTOOLS_PREP_STAMP)
 	$(Q) echo "==== Copying $(XTOOLS_CONFIG) to $@ ===="
 	$(Q) cp -v $< $(XTOOLS_BUILD_DIR)/.config
-	$(Q) echo "==== Setting kernel version to $(LINUX_VERSION).$(LINUX_MINOR_VERSION) in .config ===="
-	$(Q) sed -i 's/CT_LINUX_VERSION=.*"/CT_LINUX_VERSION="$(LINUX_VERSION).$(LINUX_MINOR_VERSION)"/g' $(XTOOLS_BUILD_DIR)/.config
+	$(Q) echo "==== Setting kernel version to $(XTOOLS_LINUX_RELEASE) in .config ===="
+	$(Q) sed -i 's/CT_LINUX_VERSION=.*"/CT_LINUX_VERSION="$(XTOOLS_LINUX_RELEASE)"/g' $(XTOOLS_BUILD_DIR)/.config
 	$(Q) sed -i 's/CT_LINUX_V_$(CT_LINUX_V) is not set/CT_LINUX_V_$(CT_LINUX_V)=y/g' $(XTOOLS_BUILD_DIR)/.config
 else
 #

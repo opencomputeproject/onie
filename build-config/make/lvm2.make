@@ -129,6 +129,7 @@ $(LVM2_CONFIGURE_STAMP): $(LVM2_SOURCE_STAMP) $(LVM2_PATCH_STAMP) $(LIBAIO_BUILD
 		$(LVM2_CONFIGURE_OVERRIDES)			\
 		$(LVM2_DIR)/configure				\
 		--prefix=/usr					\
+		--build=$(BUILD_TRIPLET)			\
 		--host=$(TARGET)				\
 		--disable-nls					\
 		--disable-selinux				\

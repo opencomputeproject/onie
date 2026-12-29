@@ -63,8 +63,10 @@ endif
 # toolchain.  This is a crosstool-NG kernel series (major.minor, the
 # CT_LINUX_V_<major>_<minor> choice); crosstool-NG picks and verifies the
 # point release (6.16.9 in crosstool-NG 1.29.0).  The legacy toolchain
-# is built against the image kernel's headers, as before.
-XTOOLS_LINUX_VERSION 		?= 6.16
+# is built against the image kernel's headers, as before (see xtools.make).
+ifneq ($(XTOOLS_LEGACY),yes)
+  XTOOLS_LINUX_VERSION 		?= 6.16
+endif
 
 # http://crosstool-ng.github.io/
 CROSSTOOL_NG_DESC		= crosstool-NG

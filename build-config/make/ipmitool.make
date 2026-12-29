@@ -68,6 +68,7 @@ $(IPMITOOL_CONFIGURE_STAMP): $(IPMITOOL_SOURCE_STAMP) | $(DEV_SYSROOT_INIT_STAMP
 	$(Q) cd $(IPMITOOL_DIR) && PATH='$(CROSSBIN):$(PATH)'	\
 		$(IPMITOOL_DIR)/configure			\
 		--prefix=/usr					\
+		--build=$(BUILD_TRIPLET)			\
 		--host=$(TARGET)				\
 		--disable-ipmishell				\
 		CFLAGS="$(ONIE_CFLAGS)" 			\
