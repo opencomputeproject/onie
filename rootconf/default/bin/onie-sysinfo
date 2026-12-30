@@ -13,6 +13,13 @@ lib_dir="$(dirname $(realpath $0))/../lib/onie"
 }
 . $lib_dir/functions
 
+# BusyBox ash reports "is a function" and dash reports "is a shell function".
+# A program on PATH must not shadow a missing platform or architecture hook.
+has_sysinfo_hook()
+{
+    type "$1" 2>/dev/null | grep -Eq ' is a (shell )?function$'
+}
+
 # Determine the board serial number.  Check a number of methods in
 # order:
 #
@@ -24,9 +31,9 @@ lib_dir="$(dirname $(realpath $0))/../lib/onie"
 get_serial_num()
 {
     if [ -z "$serial_num" ] ; then
-        if type get_serial_num_platform | grep -q 'shell function' > /dev/null 2>&1 ; then
+        if has_sysinfo_hook get_serial_num_platform ; then
             serial_num=$(get_serial_num_platform)
-        elif type get_serial_num_arch | grep -q 'shell function' > /dev/null 2>&1 ; then
+        elif has_sysinfo_hook get_serial_num_arch ; then
                 serial_num=$(get_serial_num_arch)
         fi
     fi
@@ -41,9 +48,9 @@ get_serial_num()
 get_part_num()
 {
     if [ -z "$part_num" ] ; then
-        if type get_part_num_platform | grep -q 'shell function' > /dev/null 2>&1 ; then
+        if has_sysinfo_hook get_part_num_platform ; then
             part_num=$(get_part_num_platform)
-        elif type get_part_num_arch | grep -q 'shell function' > /dev/null 2>&1 ; then
+        elif has_sysinfo_hook get_part_num_arch ; then
                 part_num=$(get_part_num_arch)
         fi
     fi
@@ -71,9 +78,9 @@ get_ethaddr()
        eth_addr="$onie_eth_addr"
    else
        if [ "$onie_skip_ethmgmt_macs" = "no" ] ; then
-           if type get_ethaddr_platform | grep -q 'shell function' > /dev/null 2>&1 ; then
+           if has_sysinfo_hook get_ethaddr_platform ; then
                eth_addr=$(get_ethaddr_platform)
-           elif type get_ethaddr_arch | grep -q 'shell function' > /dev/null 2>&1 ; then
+           elif has_sysinfo_hook get_ethaddr_arch ; then
                eth_addr=$(get_ethaddr_arch)
            fi
        fi
